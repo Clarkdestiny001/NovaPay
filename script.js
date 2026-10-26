@@ -1,962 +1,802 @@
-// ========== NOVAPAY BANKING APP - CLEAN SCRIPT ==========
+// ========== NOVAPAY — MAIN PAGE (landing, sign-in, dashboard) ==========
+// Needs common.js (loaded first). All money numbers come from the ledger in common.js.
 
-// ===== STATE =====
-const BankApp = {
-    user: {
-        name: 'Clark Destiny',
-        userId: 'clark.destiny',
-        lastLogin: new Date().toLocaleString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' EST'
-    },
-    accounts: {
-        checking: { name: 'Checking Account', number: '•••• 4521', balance: 12450.00, available: 12450.00 },
-        savings: { name: 'High-Yield Savings', number: '•••• 8823', balance: 34834.52, available: 34834.52, apy: 5.25 },
-        investment: { name: 'Investment Portfolio', number: '•••• 7734', balance: 28392.18, available: 28392.18 }
-    },
-    transactions: [],
-    spendingCategories: [
-        { name: 'Shopping', amount: 2450, color: '#ef4444', icon: 'shopping-bag' },
-        { name: 'Groceries', amount: 890, color: '#3b82f6', icon: 'utensils' },
-        { name: 'Utilities', amount: 450, color: '#6b7280', icon: 'bolt' },
-        { name: 'Entertainment', amount: 320, color: '#f59e0b', icon: 'play' },
-        { name: 'Transportation', amount: 280, color: '#10b981', icon: 'car' }
-    ],
-    isLoggedIn: false,
-    liveModeInterval: null,
-    notifications: [
-        { id: 1, title: 'Transfer Completed', message: 'Your transfer to Chase Bank was successful.', time: '2 min ago', read: false, type: 'success' },
-        { id: 2, title: 'Security Alert', message: 'New login detected from New York, NY.', time: '1 hour ago', read: false, type: 'warning' },
-        { id: 3, title: 'Interest Earned', message: 'You earned $45.23 in interest this month.', time: '1 day ago', read: true, type: 'info' }
-    ]
+var UI = {
+    signedIn: false,
+    txFilter: 'all', txAccount: 'all', txQuery: '', txLimit: 25,
+    chartDays: 30,
+    liveTimer: null, liveDrift: 0, liveStartTotal: 0,
+    pendingTransfer: null, busy: false,
+    receiptTx: null,
+    pendingLogin: null, lastResend: 0, forgotUser: null,
+    settleTimer: null
 };
+var portfolioChart = null, spendingChart = null;
 
-let portfolioChart = null;
-let spendingChart = null;
+function el(id) { return document.getElementById(id); }
+function show(id, on) { var e = el(id); if (e) e.classList.toggle('hidden', !on); }
+function setError(id, msg) {
+    var e = el(id);
+    if (!e) return;
+    if (msg) { e.textContent = msg; e.classList.remove('hidden'); } else { e.textContent = ''; e.classList.add('hidden'); }
+}
 
 // ===== INITIALIZATION =====
-document.addEventListener('DOMContentLoaded', function() {
-    // Check saved session
-    var saved = localStorage.getItem('fntb-auth');
-    if (saved) {
-        var session = JSON.parse(saved);
-        if (session.isLoggedIn && session.userId && session.name) {
-            BankApp.isLoggedIn = true;
-            BankApp.user.name = session.name;
-            BankApp.user.userId = session.userId;
-            BankApp.user.lastLogin = session.lastLogin || BankApp.user.lastLogin;
-            document.getElementById('authButton').textContent = 'Sign Out';
-            document.getElementById('authButton').onclick = handleLogout;
-            showDashboard();
-        }
-    }
-    
-    // If the user has customized their name in Settings, that takes precedence
-    // over the name attached to their login session.
-    var savedProfileRaw = localStorage.getItem('novaPayProfile');
-    if (savedProfileRaw) {
-        try {
-            var savedProfile = JSON.parse(savedProfileRaw);
-            if (savedProfile.name) BankApp.user.name = savedProfile.name;
-        } catch (e) { /* ignore malformed profile data */ }
-    }
-
-    generateTransactions();
-    updateNotificationBadge();
-    updateDashboard();
-    renderTransactions();
-    initPortfolioChart();
+document.addEventListener('DOMContentLoaded', function () {
+    wireForms();
     showServiceSection('personal');
-    
-    // Set default bill date to today
-    var billDate = document.getElementById('billDate');
-    if (billDate) billDate.valueAsDate = new Date();
-    
-    // Theme init
-    var savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'light') {
-        document.documentElement.classList.remove('dark');
-        var icon = document.getElementById('themeIcon');
-        if (icon) icon.className = 'fas fa-sun';
+    var s = getSession();
+    if (s) {
+        enterApp(s.userId);
+    } else {
+        if (sessionExpiredReason === 'inactivity') showToast('You were signed out due to inactivity.', 'info', 5000);
+        else if (sessionExpiredReason === 'expired') showToast('Your session expired. Please sign in again.', 'info', 5000);
+        updateAuthUI();
     }
+    startIdleWatch(function () { handleLogout('inactivity'); });
+    // keep an eye out for transfers/deposits that finish settling, and scheduled bills coming due
+    UI.settleTimer = setInterval(function () {
+        if (UI.signedIn && DATA && processDue()) renderAll();
+    }, 5000);
 });
 
-// ===== FORMATTING =====
-function formatCurrency(amount) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+function wireForms() {
+    el('loginForm').addEventListener('submit', handleLogin);
+    el('otpForm').addEventListener('submit', handleOtpSubmit);
+    el('forgotForm1').addEventListener('submit', handleForgotStep1);
+    el('forgotForm2').addEventListener('submit', handleForgotStep2);
+    el('enrollForm').addEventListener('submit', handleEnroll);
+    el('addMoneyForm').addEventListener('submit', handleAddMoney);
+    el('transferForm').addEventListener('submit', handleTransferReview);
+    el('payBillForm').addEventListener('submit', handlePayBill);
+    el('transferFrom').addEventListener('change', function () { populateTransferTo(); updateTransferHints(); });
+    el('transferTo').addEventListener('change', updateTransferHints);
+    el('depositSource').addEventListener('change', updateDepositHint);
+    el('billDate').addEventListener('change', updateBillDateHint);
+    el('txSearch').addEventListener('input', function () { UI.txQuery = this.value; UI.txLimit = 25; renderTransactions(); });
+    el('txAccount').addEventListener('change', function () { UI.txAccount = this.value; UI.txLimit = 25; renderTransactions(); });
+    window.addEventListener('afterprint', function () { document.body.classList.remove('print-receipt'); });
 }
 
-function formatDate(date) {
-    var now = new Date();
-    var diff = now - date;
-    var days = Math.floor(diff / 86400000);
-    if (days === 0) return 'Today, ' + date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    if (days === 1) return 'Yesterday';
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+// ===== VIEWS =====
+function enterApp(userId) {
+    if (!loadUserData(userId)) { endSession(); updateAuthUI(); return; }
+    applyUserPrefs();
+    processDue();
+    UI.signedIn = true;
+    updateAuthUI();
+    el('mainContent').classList.add('hidden');
+    el('dashboard').classList.remove('hidden');
+    fillTxAccountSelect();
+    renderAll();
+    window.scrollTo(0, 0);
+    if (location.hash === '#transactions') setTimeout(function () { el('transactionsCard').scrollIntoView({ behavior: 'smooth' }); }, 200);
 }
-
-// ===== NAVIGATION & VIEWS =====
+function updateAuthUI() {
+    var on = UI.signedIn, btn = el('authButton');
+    btn.textContent = on ? 'Sign Out' : 'Sign In';
+    btn.onclick = on ? function () { handleLogout(); } : toggleLogin;
+    var bell = el('bellButton'), gear = el('settingsLink');
+    bell.classList.toggle('hidden', !on);
+    gear.classList.toggle('hidden', !on); gear.classList.toggle('flex', on);
+    // marketing links only make sense on the landing page
+    el('navPersonal').parentElement.classList.toggle('md:flex', !on);
+    el('navPersonal').parentElement.classList.toggle('hidden', on);
+    el('menuButton').classList.toggle('hidden', on);
+    if (on) toggleMobileMenu(false);
+}
 function showDashboard() {
-    if (!BankApp.isLoggedIn) {
-        toggleLogin();
-        return;
-    }
-    document.getElementById('mainContent').classList.add('hidden');
-    document.getElementById('dashboard').classList.remove('hidden');
-    document.getElementById('dashboard').scrollIntoView({ behavior: 'smooth' });
-    updateDashboard();
+    if (!UI.signedIn) { toggleLogin(); return; }
+    el('mainContent').classList.add('hidden');
+    el('dashboard').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderAll();
 }
-
+function goHome() {
+    if (UI.signedIn) showDashboard(); else window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function goService(section) {
+    // signed-in users get the marketing page back on demand; the logo returns to the dashboard
+    el('dashboard').classList.add('hidden');
+    el('mainContent').classList.remove('hidden');
+    showServiceSection(section);
+    el('serviceSection').scrollIntoView({ behavior: 'smooth' });
+}
+function toggleMobileMenu(force) {
+    var m = el('mobileMenu'), btn = el('menuButton');
+    var open = typeof force === 'boolean' ? force : !m.classList.contains('open');
+    m.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    el('menuIcon').className = 'fas ' + (open ? 'fa-times' : 'fa-bars');
+}
 function showServiceSection(section) {
-    var sections = ['personal', 'business', 'wealth', 'support'];
-    sections.forEach(function(s) {
-        var panel = document.getElementById(s + 'Content');
-        var nav = document.getElementById('serviceBtn' + s.charAt(0).toUpperCase() + s.slice(1));
-        var link = document.getElementById('nav' + s.charAt(0).toUpperCase() + s.slice(1));
+    ['personal', 'business', 'wealth', 'support'].forEach(function (s) {
+        var cap = s.charAt(0).toUpperCase() + s.slice(1);
+        var panel = el(s + 'Content'), nav = el('serviceBtn' + cap), link = el('nav' + cap);
         if (panel) panel.classList.toggle('hidden', s !== section);
         if (nav) {
-            nav.classList.toggle('bg-blue-700', s === section);
-            nav.classList.toggle('text-white', s === section);
-            nav.classList.toggle('bg-slate-200', s !== section);
-            nav.classList.toggle('dark:bg-slate-700', s !== section);
-            nav.classList.toggle('text-slate-700', s !== section);
-            nav.classList.toggle('dark:text-slate-300', s !== section);
+            nav.classList.toggle('bg-blue-700', s === section); nav.classList.toggle('text-white', s === section);
+            nav.classList.toggle('bg-slate-200', s !== section); nav.classList.toggle('dark:bg-slate-700', s !== section);
+            nav.classList.toggle('text-slate-700', s !== section); nav.classList.toggle('dark:text-slate-300', s !== section);
+            nav.setAttribute('aria-selected', s === section ? 'true' : 'false');
         }
         if (link) {
-            link.classList.toggle('text-blue-900', s === section);
-            link.classList.toggle('dark:text-blue-400', s === section);
+            link.classList.toggle('text-blue-900', s === section); link.classList.toggle('dark:text-blue-400', s === section);
             link.classList.toggle('font-bold', s === section);
-            link.classList.toggle('text-slate-600', s !== section);
-            link.classList.toggle('dark:text-slate-300', s !== section);
+            link.classList.toggle('text-slate-600', s !== section); link.classList.toggle('dark:text-slate-300', s !== section);
         }
     });
 }
+function openLegal(which) {
+    var id = 'legalModal';
+    if (!el(id)) {
+        var d = document.createElement('div');
+        d.id = id; d.className = 'np-modal hidden';
+        d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'legalTitle');
+        d.innerHTML = '<div class="np-card max-w-md modal-enter"><button type="button" class="np-close" aria-label="Close" onclick="closeModal(\'legalModal\')"><i class="fas fa-times"></i></button>' +
+            '<h2 id="legalTitle" class="text-xl font-bold mb-3"></h2><div id="legalBody" class="text-sm text-slate-600 dark:text-slate-300 space-y-3"></div></div>';
+        document.body.appendChild(d);
+    }
+    var copy = {
+        privacy: ['Privacy', '<p>NovaPay is a demo. Everything you enter — profile, sample transactions, settings — is stored only in this browser (localStorage) and is never sent to a server.</p><p>You can erase it any time: Settings → Appearance &amp; Privacy → Reset demo data, or clear this site\'s data in your browser.</p>'],
+        terms: ['Terms', '<p>NovaPay is a fictional bank built to demonstrate a banking interface. It is not a financial institution, does not hold money and is not FDIC insured.</p><p>Balances, transactions, rates and market moves are simulated. Do not enter real card numbers, bank details or passwords you use elsewhere.</p>']
+    }[which];
+    el('legalTitle').textContent = copy[0];
+    el('legalBody').innerHTML = copy[1];
+    openModal(id);
+}
 
-// ===== LOGIN / AUTH =====
+// ===== SIGN IN / ENROLL / LOGOUT =====
 function toggleLogin() {
-    var modal = document.getElementById('loginModal');
-    if (!modal) return;
-    modal.classList.toggle('hidden');
-    if (!modal.classList.contains('hidden')) {
-        document.body.style.overflow = 'hidden';
-        setTimeout(function() {
-            var userIdInput = document.getElementById('userId');
-            if (userIdInput) userIdInput.focus();
-        }, 60);
-    } else {
-        document.body.style.overflow = 'auto';
-        resetLoginForm();
-    }
+    if (UI.signedIn) return;
+    var modal = el('loginModal');
+    if (modal.classList.contains('hidden')) openModal('loginModal');
+    else { closeModal('loginModal'); resetLoginForm(); }
 }
-
 function resetLoginForm() {
-    var userId = document.getElementById('userId');
-    var password = document.getElementById('password');
-    var error = document.getElementById('loginError');
-    if (userId) userId.value = '';
-    if (password) password.value = '';
-    if (error) {
-        error.classList.add('hidden');
-        error.textContent = '';
-    }
+    el('userId').value = ''; el('password').value = '';
+    setError('loginError', '');
 }
-
 function togglePasswordVisibility(fieldId, btnId) {
-    var field = document.getElementById(fieldId);
-    var btn = document.getElementById(btnId);
+    var field = el(fieldId), btn = el(btnId);
     if (!field || !btn) return;
-    if (field.type === 'password') {
-        field.type = 'text';
-        btn.innerHTML = '<i class="fas fa-eye-slash"></i>';
-    } else {
-        field.type = 'password';
-        btn.innerHTML = '<i class="fas fa-eye"></i>';
-    }
+    var hidden = field.type === 'password';
+    field.type = hidden ? 'text' : 'password';
+    btn.innerHTML = '<i class="fas ' + (hidden ? 'fa-eye-slash' : 'fa-eye') + '"></i>';
+    btn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
 }
 
 async function handleLogin(e) {
     e.preventDefault();
-    var userId = document.getElementById('userId').value.trim();
-    var password = document.getElementById('password').value;
-    var errorEl = document.getElementById('loginError');
-
-    if (!userId || !password) {
-        showLoginError('Enter both User ID and password.');
+    var userId = el('userId').value.trim(), password = el('password').value;
+    var btn = el('loginSubmitBtn');
+    if (!userId || !password) { setError('loginError', 'Enter both User ID and password.'); return; }
+    var lock = lockState(userId);
+    if (lock.until > Date.now()) {
+        setError('loginError', 'Too many failed attempts. Try again in ' + Math.ceil((lock.until - Date.now()) / 1000) + ' seconds.');
         return;
     }
-    if (password.length < 6 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-        showLoginError('Password must be at least 6 chars and include letters and numbers.');
-        return;
-    }
-
-    var storedUser = JSON.parse(localStorage.getItem('fntb-user') || 'null');
-    if (!storedUser) {
-        showLoginError('No account found. Please enroll before signing in.');
-        return;
-    }
-    var passwordHash = await hashPassword(password);
-    if (storedUser.userId !== userId || storedUser.passwordHash !== passwordHash) {
-        showLoginError('User ID or password not recognized. Please enroll or retry.');
-        return;
-    }
-
-    BankApp.isLoggedIn = true;
-    BankApp.user.name = storedUser.name;
-    BankApp.user.userId = userId;
-    BankApp.user.lastLogin = new Date().toLocaleString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' EST';
-    
-    localStorage.setItem('fntb-auth', JSON.stringify({
-        isLoggedIn: true,
-        userId: BankApp.user.userId,
-        name: BankApp.user.name,
-        lastLogin: BankApp.user.lastLogin
-    }));
-
-    toggleLogin();
-    showDashboard();
-    showToast('Welcome back, ' + BankApp.user.name + '!', 'success');
-    
-    var authBtn = document.getElementById('authButton');
-    if (authBtn) {
-        authBtn.textContent = 'Sign Out';
-        authBtn.onclick = handleLogout;
-    }
+    btn.disabled = true;
+    try {
+        var rec = findUser(userId), ok = false;
+        if (rec) ok = await checkPassword(rec, password);
+        else if (await tryLegacyLogin(userId, password)) { rec = findUser(userId); ok = true; }
+        if (!ok) {
+            var st = registerFailedLogin(userId);
+            var anyUsers = Object.keys(getUsers()).length > 0;
+            var msg = anyUsers ? 'User ID or password not recognized.' : 'No accounts exist in this browser yet — tap “Enroll now” to create one.';
+            if (st.until > Date.now()) msg = 'Too many failed attempts. Sign-in is locked for 60 seconds.';
+            else if (anyUsers && st.count >= 3) msg += ' ' + (5 - st.count) + ' attempt(s) left before a short lock.';
+            setError('loginError', msg);
+            return;
+        }
+        clearFailedLogins(userId);
+        var remember = el('rememberMe').checked;
+        loadUserData(rec.userId);
+        if (DATA.settings.twoFactor) {
+            UI.pendingLogin = { userId: rec.userId, remember: remember };
+            DATA = null; USER = null;
+            el('otpInput').value = ''; setError('otpError', '');
+            issueOtp('login'); UI.lastResend = Date.now();
+            openModal('otpModal');
+        } else {
+            finishLogin(rec.userId, remember);
+        }
+    } finally { btn.disabled = false; }
 }
-
-function showLoginError(message) {
-    var el = document.getElementById('loginError');
-    if (el) {
-        el.textContent = message;
-        el.classList.remove('hidden');
-    }
+function handleOtpSubmit(e) {
+    e.preventDefault();
+    var err = checkOtp('login', el('otpInput').value);
+    if (err) { setError('otpError', err); return; }
+    closeModal('otpModal');
+    var p = UI.pendingLogin; UI.pendingLogin = null;
+    if (p) finishLogin(p.userId, p.remember);
 }
-
-function handleLogout() {
-    BankApp.isLoggedIn = false;
-    localStorage.removeItem('fntb-auth');
-    document.getElementById('mainContent').classList.remove('hidden');
-    document.getElementById('dashboard').classList.add('hidden');
-    
-    var authBtn = document.getElementById('authButton');
-    if (authBtn) {
-        authBtn.textContent = 'Sign In';
-        authBtn.onclick = toggleLogin;
+function resendOtp() {
+    if (Date.now() - UI.lastResend < 30000) { showToast('Please wait a few seconds before requesting another code.', 'info'); return; }
+    UI.lastResend = Date.now();
+    issueOtp('login'); setError('otpError', '');
+}
+function cancelOtp() {
+    closeModal('otpModal'); UI.pendingLogin = null;
+    el('password').value = '';
+}
+function finishLogin(userId, remember) {
+    startSession(userId, remember);
+    loadUserData(userId);
+    var now = Date.now(), dev = deviceLabel();
+    DATA.lastLogin = DATA.currentLogin;
+    DATA.currentLogin = { ts: now, device: dev };
+    DATA.logins.unshift({ ts: now, device: dev });
+    if (DATA.logins.length > 10) DATA.logins.length = 10;
+    if (DATA.knownDevices.indexOf(dev) === -1) {
+        DATA.knownDevices.push(dev);
+        pushNotification('New device sign-in', 'Your account was accessed from ' + dev + '. If this wasn\'t you, change your password.', 'warning');
     }
-    
-    resetLoginForm();
-    showToast('You have been signed out successfully', 'info');
+    saveData();
+    closeModal('loginModal'); resetLoginForm();
+    var name = DATA.profile.name;
+    enterApp(userId);
+    showToast('Welcome back, ' + name.split(' ')[0] + '!', 'success');
+}
+function handleLogout(reason) {
+    if (UI.liveTimer) toggleLiveMode();
+    endSession();
+    DATA = null; USER = null; UI.signedIn = false;
+    UI.txFilter = 'all'; UI.txAccount = 'all'; UI.txQuery = ''; UI.txLimit = 25;
+    if (portfolioChart) { portfolioChart.destroy(); portfolioChart = null; }
+    if (spendingChart) { spendingChart.destroy(); spendingChart = null; }
+    document.documentElement.classList.remove('compact');
+    el('dashboard').classList.add('hidden');
+    el('mainContent').classList.remove('hidden');
+    show('spendingInsights', false);
+    ['addMoneyModal', 'transferModal', 'payBillsModal', 'receiptModal', 'notificationsModal', 'reauthModal'].forEach(function (id) { if (el(id)) closeModal(id); });
+    updateAuthUI();
+    window.scrollTo(0, 0);
+    showToast(reason === 'inactivity' ? 'You were signed out due to inactivity.' : 'You have been signed out.', 'info');
 }
 
 function openEnrollModal() {
-    var modal = document.getElementById('enrollModal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-    }
+    el('enrollForm').reset(); setError('enrollError', '');
+    openModal('enrollModal');
 }
-
-function closeEnrollModal() {
-    var modal = document.getElementById('enrollModal');
-    if (modal) {
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-    }
-}
-
+function closeEnrollModal() { closeModal('enrollModal'); }
 async function handleEnroll(e) {
     e.preventDefault();
-    var name = document.getElementById('enrollName').value.trim();
-    var email = document.getElementById('enrollEmail').value.trim();
-    var userId = document.getElementById('enrollUserId').value.trim();
-    var password = document.getElementById('enrollPassword').value;
-    var errorEl = document.getElementById('enrollError');
-
-    if (!name || !email || !userId || password.length < 6) {
-        if (errorEl) {
-            errorEl.textContent = 'Please fill in all fields with valid information (password min 6 chars).';
-            errorEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    var passwordHash = await hashPassword(password);
-    localStorage.setItem('fntb-user', JSON.stringify({ name: name, email: email, userId: userId, passwordHash: passwordHash }));
-    showToast('Enrollment complete! Please sign in.', 'success');
-    closeEnrollModal();
-    toggleLogin();
-    
-    var userIdInput = document.getElementById('userId');
-    var passwordInput = document.getElementById('password');
-    if (userIdInput) userIdInput.value = userId;
-    if (passwordInput) passwordInput.value = password;
+    var name = el('enrollName').value.trim().replace(/\s+/g, ' ');
+    var email = el('enrollEmail').value.trim();
+    var userId = el('enrollUserId').value.trim();
+    var pw = el('enrollPassword').value, pw2 = el('enrollPassword2').value;
+    var err = '';
+    if (name.length < 2) err = 'Enter your full name.';
+    else if (!validateEmail(email)) err = 'Enter a valid email address.';
+    else if (!validateUserId(userId)) err = 'User ID must be 3–24 characters: letters, numbers, dot, dash or underscore.';
+    else if (findUser(userId)) err = 'That User ID is already taken. Try another.';
+    else if (validatePassword(pw)) err = validatePassword(pw);
+    else if (pw !== pw2) err = 'Passwords do not match.';
+    if (err) { setError('enrollError', err); return; }
+    var btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+        var saved = await createUser(userId, name, email, pw);
+        if (!saved || !findUser(userId)) { setError('enrollError', 'Your browser is blocking storage (private mode?), so the account can\'t be saved. Open the site in a normal tab and try again.'); return; }
+        showToast('Account created! Sign in to continue.', 'success');
+        closeModal('enrollModal');
+        if (el('loginModal').classList.contains('hidden')) openModal('loginModal');
+        el('userId').value = userId; el('password').value = '';
+        setError('loginError', '');
+        setTimeout(function () { el('password').focus(); }, 120);
+    } finally { btn.disabled = false; }
 }
 
-// ===== DASHBOARD & BALANCES =====
-function updateDashboard() {
-    var total = BankApp.accounts.checking.balance + BankApp.accounts.savings.balance + BankApp.accounts.investment.balance;
-    
-    var totalEl = document.getElementById('totalBalance');
-    if (totalEl) totalEl.textContent = formatCurrency(total);
-    
-    var userNameEl = document.getElementById('userNameDisplay');
-    if (userNameEl) userNameEl.textContent = BankApp.user.name;
-    
-    var checkingEl = document.getElementById('checkingBalance');
-    if (checkingEl) checkingEl.textContent = formatCurrency(BankApp.accounts.checking.balance);
-    
-    var savingsEl = document.getElementById('savingsBalance');
-    if (savingsEl) savingsEl.textContent = formatCurrency(BankApp.accounts.savings.balance);
-    
-    var investmentEl = document.getElementById('investmentBalance');
-    if (investmentEl) investmentEl.textContent = formatCurrency(BankApp.accounts.investment.balance);
-    
-    var checkingAvail = document.getElementById('checkingAvailable');
-    if (checkingAvail) checkingAvail.textContent = formatCurrency(BankApp.accounts.checking.available);
-    
-    var lastLogin = document.getElementById('lastLogin');
-    if (lastLogin) lastLogin.textContent = BankApp.user.lastLogin;
+function openForgot() {
+    el('forgotForm1').reset(); el('forgotForm2').reset();
+    show('forgotForm1', true); show('forgotForm2', false);
+    setError('forgotError1', ''); setError('forgotError2', '');
+    UI.forgotUser = null;
+    openModal('forgotModal');
+}
+function handleForgotStep1(e) {
+    e.preventDefault();
+    var id = el('forgotUserId').value.trim(), email = el('forgotEmail').value.trim().toLowerCase();
+    if (!id || !validateEmail(email)) { setError('forgotError1', 'Enter your User ID and a valid email address.'); return; }
+    var u = findUser(id);
+    UI.forgotUser = (u && u.email.toLowerCase() === email) ? u.userId : null;
+    if (UI.forgotUser) issueOtp('reset');
+    // same message either way, so nobody can use this form to find out which User IDs exist
+    show('forgotForm1', false); show('forgotForm2', true);
+    setTimeout(function () { el('forgotCode').focus(); }, 80);
+}
+async function handleForgotStep2(e) {
+    e.preventDefault();
+    var code = el('forgotCode').value, pw = el('forgotNewPw').value;
+    var err = UI.forgotUser ? checkOtp('reset', code) : 'Incorrect code.';
+    if (err) { setError('forgotError2', err); return; }
+    if (validatePassword(pw)) { setError('forgotError2', validatePassword(pw)); issueOtp('reset'); return; }
+    await setUserPassword(UI.forgotUser, pw);
+    clearFailedLogins(UI.forgotUser);
+    var id = UI.forgotUser; UI.forgotUser = null;
+    closeModal('forgotModal');
+    el('userId').value = id; el('password').value = '';
+    showToast('Password updated. Sign in with your new password.', 'success');
 }
 
-function initPortfolioChart() {
-    var ctx = document.getElementById('portfolioChart');
-    if (!ctx) return;
-    
-    portfolioChart = new Chart(ctx.getContext('2d'), {
-        type: 'line',
-        data: {
-            labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-            datasets: [{
-                label: 'Portfolio Value',
-                data: [42000, 43500, 42800, 45000, 46500, 47284],
-                borderColor: '#60a5fa',
-                backgroundColor: 'rgba(96, 165, 250, 0.1)',
-                borderWidth: 3,
-                fill: true,
-                tension: 0.4,
-                pointRadius: 0,
-                pointHoverRadius: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: { display: false }, y: { display: false } },
-            interaction: { intersect: false, mode: 'index' }
-        }
-    });
+// ===== RENDERING =====
+function renderAll() {
+    if (!UI.signedIn || !DATA) return;
+    el('userNameDisplay').textContent = DATA.profile.name.split(' ')[0];
+    if (DATA.lastLogin) {
+        el('lastLoginLabel').textContent = 'Last sign-in:';
+        el('lastLogin').textContent = formatDateTime(DATA.lastLogin.ts) + ' · ' + DATA.lastLogin.device;
+    } else { el('lastLoginLabel').textContent = ''; el('lastLogin').textContent = 'This is your first sign-in'; }
+    renderBalances();
+    renderChart();
+    renderScheduled();
+    renderBanks();
+    renderTransactions();
+    updateNotificationBadge();
+    if (!el('spendingInsights').classList.contains('hidden')) renderInsights();
 }
+function renderBalances() {
+    var chk = accountBalance('checking'), sav = accountBalance('savings'), inv = round2(accountBalance('investment') + UI.liveDrift);
+    var total = round2(chk + sav + inv);
+    el('totalBalance').textContent = formatCurrency(total);
+    el('checkingBalance').textContent = formatCurrency(chk);
+    el('checkingAvailable').textContent = formatCurrency(accountAvailable('checking'));
+    el('savingsBalance').textContent = formatCurrency(sav);
+    el('investmentBalance').textContent = formatCurrency(inv);
+    el('checkingNumber').textContent = '•••• •••• ' + last4('checking');
+    el('savingsNumber').textContent = '•••• •••• ' + last4('savings');
+    el('investmentNumber').textContent = '•••• •••• ' + last4('investment');
 
-function updateChartPeriod(period) {
-    if (!portfolioChart) return;
-    var newData = period === '1M' ? [45000, 45500, 46000, 46500, 47000, 47284] :
-                   period === '6M' ? [42000, 43500, 42800, 45000, 46500, 47284] :
-                   period === '1Y' ? [35000, 38000, 40000, 42000, 45000, 47284] :
-                   [25000, 30000, 35000, 40000, 44000, 47284];
-    portfolioChart.data.datasets[0].data = newData;
-    portfolioChart.update();
-    showToast('Chart updated to ' + period + ' view', 'info');
+    var interest = sumKindThisYear(['interest'], 'savings');
+    el('savingsInterest').textContent = '+' + formatCurrency(interest) + ' interest this year';
+    var gain = sumKindThisYear(['market', 'dividend'], 'investment');
+    var base = inv - gain, pct = base > 0 ? gain / base * 100 : 0;
+    var ytd = el('investmentYtd');
+    ytd.className = 'text-sm font-bold flex items-center gap-1 mt-2 ' + (gain >= 0 ? 'text-green-600' : 'text-red-500');
+    ytd.innerHTML = '<i class="fas fa-arrow-' + (gain >= 0 ? 'up' : 'down') + '" aria-hidden="true"></i><span>' + (gain >= 0 ? '+' : '−') + Math.abs(pct).toFixed(1) + '% this year</span>';
+
+    // growth badge: vs 30 days ago (or vs when Live was switched on)
+    var ref, label;
+    if (UI.liveTimer) { ref = UI.liveStartTotal; label = 'since live started'; }
+    else { var s = netWorthSeries(30); ref = s.values[0]; label = 'vs 30 days ago'; }
+    var change = ref > 0 ? (total - ref) / ref * 100 : 0, up = change >= 0;
+    var badge = el('balanceGrowth');
+    badge.className = 'px-3 py-1 rounded-full text-sm font-bold flex items-center gap-1 ' + (up ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300');
+    badge.innerHTML = '<i class="fas fa-arrow-' + (up ? 'up' : 'down') + '" aria-hidden="true"></i><span>' + (up ? '+' : '−') + Math.abs(change).toFixed(1) + '%</span>';
+    el('balanceGrowthLabel').textContent = label;
 }
-
-function toggleLiveMode() {
-    var btn = document.getElementById('liveModeButton');
-    if (BankApp.liveModeInterval) {
-        clearInterval(BankApp.liveModeInterval);
-        BankApp.liveModeInterval = null;
-        if (btn) {
-            btn.textContent = 'Live: Off';
-            btn.className = 'px-3 py-1 rounded-full bg-red-500/20 text-red-100 font-semibold text-sm';
-        }
+function renderChart() {
+    var canvas = el('portfolioChart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    var s = netWorthSeries(UI.chartDays || 0);
+    var values = s.values.slice();
+    if (UI.liveDrift) values[values.length - 1] = round2(values[values.length - 1] + UI.liveDrift);
+    if (!portfolioChart) {
+        portfolioChart = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: { labels: s.labels, datasets: [{ label: 'Net worth', data: values, borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.12)', borderWidth: 3, fill: true, tension: 0.35, pointRadius: 0, pointHoverRadius: 6 }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return formatCurrency(c.parsed.y); } } } },
+                scales: { x: { display: false }, y: { display: false } },
+                interaction: { intersect: false, mode: 'index' }
+            }
+        });
     } else {
-        BankApp.liveModeInterval = setInterval(function() {
-            var drift = (Math.random() - 0.45) * 1200;
-            BankApp.accounts.investment.balance = Math.max(0, BankApp.accounts.investment.balance + drift);
-            updateDashboard();
-        }, 5000);
-        if (btn) {
-            btn.textContent = 'Live: On';
-            btn.className = 'px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-100 font-semibold text-sm';
-        }
+        portfolioChart.data.labels = s.labels;
+        portfolioChart.data.datasets[0].data = values;
+        portfolioChart.update('none');
     }
 }
-
-// ===== TRANSACTIONS =====
-function generateTransactions() {
-    var sources = [
-        { name: 'Direct Deposit', category: 'Income', type: 'credit', icon: 'arrow-down', color: 'green', min: 3200, max: 6500 },
-        { name: 'Starbucks', category: 'Dining', type: 'debit', icon: 'cup-hot', color: 'orange', min: 6, max: 45 },
-        { name: 'Whole Foods', category: 'Groceries', type: 'debit', icon: 'utensils', color: 'blue', min: 20, max: 210 },
-        { name: 'Electric Bill', category: 'Utilities', type: 'debit', icon: 'bolt', color: 'gray', min: 65, max: 190 },
-        { name: 'Netflix', category: 'Entertainment', type: 'debit', icon: 'play', color: 'red', min: 12, max: 22 },
-        { name: 'Amazon', category: 'Shopping', type: 'debit', icon: 'shopping-bag', color: 'red', min: 17, max: 400 },
-        { name: 'ATM Withdrawal', category: 'Cash', type: 'debit', icon: 'money-bill-wave', color: 'amber', min: 20, max: 300 },
-        { name: 'Investment Dividend', category: 'Income', type: 'credit', icon: 'chart-line', color: 'green', min: 35, max: 220 }
-    ];
-
-    var transactions = [];
-    var id = 1;
-    for (var days = 0; days < 30; days++) {
-        var date = new Date();
-        date.setDate(date.getDate() - days);
-        var dailyCount = Math.floor(Math.random() * 2) + 1;
-        for (var t = 0; t < dailyCount; t++) {
-            var template = sources[Math.floor(Math.random() * sources.length)];
-            var amount = Number((template.min + Math.random() * (template.max - template.min)).toFixed(2));
-            transactions.push({
-                id: id++,
-                date: new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(Math.random() * 24), Math.floor(Math.random() * 60)),
-                name: template.name,
-                category: template.category,
-                amount: template.type === 'credit' ? amount : -amount,
-                type: template.type,
-                icon: template.icon,
-                color: template.color,
-                status: 'completed'
-            });
-        }
+function updateChartPeriod(days) {
+    UI.chartDays = days;
+    var btns = document.querySelectorAll('.period-btn');
+    Array.prototype.forEach.call(btns, function (b) { b.classList.toggle('active', Number(b.getAttribute('data-period')) === days); });
+    renderChart();
+}
+function toggleLiveMode() {
+    var btn = el('liveModeButton');
+    if (UI.liveTimer) {
+        clearInterval(UI.liveTimer); UI.liveTimer = null; UI.liveDrift = 0;
+        btn.textContent = 'Live market: Off'; btn.setAttribute('aria-pressed', 'false');
+        btn.className = 'px-3 py-1 rounded-full bg-red-500/20 text-red-100 font-semibold text-sm';
+    } else {
+        UI.liveStartTotal = totalBalance(); UI.liveDrift = 0;
+        UI.liveTimer = setInterval(function () {
+            var inv = accountBalance('investment');
+            UI.liveDrift = round2(UI.liveDrift + (Math.random() - 0.47) * inv * 0.003);
+            renderBalances(); renderChart();
+        }, 3000);
+        btn.textContent = 'Live market: On'; btn.setAttribute('aria-pressed', 'true');
+        btn.className = 'px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-100 font-semibold text-sm';
+        showToast('Simulated live market on — swings are shown on screen only and are not saved.', 'info', 4500);
     }
-    BankApp.transactions = transactions.sort(function(a, b) { return b.date - a.date; });
+    if (UI.signedIn) renderBalances();
+}
+function selectAccount(type) {
+    UI.txAccount = type; UI.txLimit = 25;
+    el('txAccount').value = type;
+    renderTransactions();
+    el('transactionsCard').scrollIntoView({ behavior: 'smooth' });
 }
 
-function renderTransactions(filter) {
-    var container = document.getElementById('transactionsList');
-    if (!container) return;
-    container.innerHTML = '';
-    
-    var filtered = BankApp.transactions;
-    if (filter === 'income') filtered = BankApp.transactions.filter(function(t) { return t.type === 'credit'; });
-    if (filter === 'expense') filtered = BankApp.transactions.filter(function(t) { return t.type === 'debit'; });
-    
-    filtered.forEach(function(tx) {
-        var div = document.createElement('div');
-        div.className = 'p-5 hover:bg-slate-50 dark:hover:bg-slate-700 smooth-transition flex items-center justify-between cursor-pointer group';
-        div.onclick = function() { showReceipt(tx); };
-        div.innerHTML = 
-            '<div class="flex items-center gap-4">' +
-                '<div class="w-12 h-12 bg-' + tx.color + '-100 rounded-xl flex items-center justify-center group-hover:scale-110 smooth-transition">' +
-                    '<i class="fas fa-' + tx.icon + ' text-' + tx.color + '-600 text-lg"></i>' +
-                '</div>' +
-                '<div>' +
-                    '<p class="font-bold text-slate-900 dark:text-white text-base">' + tx.name + '</p>' +
-                    '<p class="text-sm text-slate-500 dark:text-slate-400">' + formatDate(tx.date) + ' • ' + tx.category + '</p>' +
-                '</div>' +
-            '</div>' +
-            '<div class="text-right">' +
-                '<span class="font-bold text-lg ' + (tx.type === 'credit' ? 'text-green-600' : 'text-slate-900 dark:text-white') + ' amount-display">' +
-                    (tx.type === 'credit' ? '+' : '') + formatCurrency(tx.amount) +
-                '</span>' +
-                '<div class="text-xs text-slate-400 mt-1 flex items-center gap-1 justify-end">' +
-                    '<i class="fas fa-receipt"></i> View Receipt' +
-                '</div>' +
-            '</div>';
-        container.appendChild(div);
+// -- scheduled payments --
+function renderScheduled() {
+    var list = scheduledTx(), card = el('scheduledCard');
+    card.classList.toggle('hidden', !list.length);
+    el('scheduledList').innerHTML = list.map(function (t) {
+        return '<div class="py-3 flex items-center justify-between gap-3">' +
+            '<div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white truncate">' + esc(t.counterparty) + '</p>' +
+            '<p class="text-xs text-slate-500 dark:text-slate-400">' + esc(new Date(t.dueDate + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) + ' · from ' + esc(acctName(t.account)) + '</p></div>' +
+            '<div class="flex items-center gap-3 shrink-0"><span class="font-bold amount-display">' + formatCurrency(-t.amount) + '</span>' +
+            '<button type="button" class="text-xs font-semibold text-red-600 hover:underline" onclick="cancelScheduledUI(\'' + t.id + '\')">Cancel</button></div></div>';
+    }).join('');
+}
+function cancelScheduledUI(id) {
+    if (!confirm('Cancel this scheduled payment?')) return;
+    if (cancelScheduled(id)) { showToast('Scheduled payment cancelled.', 'info'); renderAll(); }
+}
+
+// -- insights --
+function showSpendingInsights() {
+    show('spendingInsights', true);
+    renderInsights();
+    el('spendingInsights').scrollIntoView({ behavior: 'smooth' });
+}
+function hideSpendingInsights() { show('spendingInsights', false); }
+function renderInsights() {
+    var data = spendingByCategory(30), income = incomeInPeriod(30);
+    var cats = data.rows.map(function (r) { return { name: r.name, amount: r.amount, color: (CATEGORY_STYLE[r.name] || { color: '#64748b' }).color, icon: (CATEGORY_STYLE[r.name] || { icon: 'circle' }).icon }; });
+    if (spendingChart) { spendingChart.destroy(); spendingChart = null; }
+    var ctx = el('spendingChart');
+    if (ctx && typeof Chart !== 'undefined' && cats.length) {
+        spendingChart = new Chart(ctx.getContext('2d'), {
+            type: 'doughnut',
+            data: { labels: cats.map(function (c) { return c.name; }), datasets: [{ data: cats.map(function (c) { return c.amount; }), backgroundColor: cats.map(function (c) { return c.color; }), borderWidth: 0 }] },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return ' ' + c.label + ': ' + formatCurrency(c.parsed); } } } } }
+        });
+    }
+    var net = round2(income - data.total);
+    var html = '<div class="grid grid-cols-3 gap-3 mb-2 text-center">' +
+        '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-700"><p class="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">Spent</p><p class="font-bold text-slate-900 dark:text-white amount-display">' + formatCurrency(data.total) + '</p></div>' +
+        '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-700"><p class="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">Income</p><p class="font-bold text-green-600 amount-display">' + formatCurrency(income) + '</p></div>' +
+        '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-700"><p class="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">Net</p><p class="font-bold amount-display ' + (net >= 0 ? 'text-green-600' : 'text-red-500') + '">' + (net >= 0 ? '+' : '−') + formatCurrency(Math.abs(net)) + '</p></div></div>';
+    if (!cats.length) html += '<p class="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">No spending in the last 30 days yet.</p>';
+    cats.forEach(function (c) {
+        var pct = data.total > 0 ? (c.amount / data.total * 100) : 0;
+        html += '<div class="spending-category flex items-center gap-4 p-3 rounded-xl">' +
+            '<div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style="background-color:' + c.color + '25"><i class="fas fa-' + c.icon + '" style="color:' + c.color + '" aria-hidden="true"></i></div>' +
+            '<div class="flex-1 min-w-0"><div class="flex justify-between mb-1 gap-2"><span class="font-bold text-slate-900 dark:text-white truncate">' + esc(c.name) + '</span><span class="font-bold text-slate-900 dark:text-white amount-display">' + formatCurrency(c.amount) + '</span></div>' +
+            '<div class="w-full bg-slate-200 dark:bg-slate-600 rounded-full h-2"><div class="progress-bar h-2 rounded-full" style="width:' + pct.toFixed(1) + '%;background-color:' + c.color + '"></div></div>' +
+            '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">' + pct.toFixed(1) + '% of spending</p></div></div>';
+    });
+    el('spendingCategories').innerHTML = html;
+}
+
+// -- external banks --
+function bankBadge(bank) {
+    var n = bank.name.toLowerCase();
+    if (n.indexOf('chase') !== -1) return { t: 'Chase', c: '#1e3a8a' };
+    if (n.indexOf('america') !== -1) return { t: 'BofA', c: '#b91c1c' };
+    if (n.indexOf('wells') !== -1) return { t: 'WF', c: '#dc2626' };
+    if (n.indexOf('citi') !== -1) return { t: 'Citi', c: '#2563eb' };
+    if (n.indexOf('u.s.') !== -1 || n.indexOf('us bank') !== -1) return { t: 'USB', c: '#334155' };
+    var words = bank.name.split(/\s+/), t = (words[0][0] + (words[1] ? words[1][0] : words[0][1] || '')).toUpperCase();
+    var h = 0; for (var i = 0; i < bank.name.length; i++) h = (h * 31 + bank.name.charCodeAt(i)) % 360;
+    return { t: t, c: 'hsl(' + h + ',55%,40%)' };
+}
+function renderBanks() {
+    var html = DATA.linkedBanks.map(function (b) {
+        var bd = bankBadge(b);
+        return '<button type="button" onclick="shortcutExternalTransfer(\'' + b.id + '\')" class="bank-logo p-4 rounded-xl border-2 border-slate-200 dark:border-slate-600 flex flex-col items-center gap-2 cursor-pointer bg-transparent" aria-label="Transfer to ' + esc(b.name) + '">' +
+            '<div class="w-12 h-12 rounded-lg flex items-center justify-center text-white font-bold text-xs" style="background:' + bd.c + '">' + esc(bd.t) + '</div>' +
+            '<span class="text-xs font-bold text-slate-700 dark:text-slate-300 text-center">' + esc(b.name) + '</span>' +
+            '<span class="text-[11px] text-slate-400 font-mono">•••• ' + esc(b.last4) + '</span></button>';
+    }).join('');
+    html += '<a href="settings.html?open=banks" class="bank-logo p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 flex flex-col items-center justify-center gap-2 text-slate-400 hover:text-blue-600"><i class="fas fa-plus text-xl" aria-hidden="true"></i><span class="text-xs font-bold">Link a bank</span></a>';
+    el('banksGrid').innerHTML = html;
+}
+
+// -- transactions --
+function txStyle(t) {
+    var base = CATEGORY_STYLE[t.category] || { color: '#64748b', icon: 'circle' };
+    var icon = base.icon;
+    if (t.kind === 'external_out') icon = 'paper-plane';
+    if (t.kind === 'atm') icon = 'money-bill-wave';
+    return { color: base.color, icon: icon };
+}
+function fillTxAccountSelect() {
+    var sel = el('txAccount'), cur = UI.txAccount;
+    sel.innerHTML = '<option value="all">All accounts</option>' +
+        ['checking', 'savings', 'investment'].map(function (k) { return '<option value="' + k + '">' + esc(acctLabel(k)) + '</option>'; }).join('');
+    sel.value = cur;
+}
+function filteredTx() {
+    var q = UI.txQuery.trim().toLowerCase();
+    return sortedTx().filter(function (t) {
+        if (UI.txAccount !== 'all' && t.account !== UI.txAccount) return false;
+        if (UI.txFilter === 'income' && !(t.amount > 0)) return false;
+        if (UI.txFilter === 'expense' && !(t.amount < 0)) return false;
+        if (UI.txFilter === 'pending' && t.status !== 'pending') return false;
+        if (q) {
+            var hay = (t.name + ' ' + t.counterparty + ' ' + t.memo + ' ' + t.ref + ' ' + t.category).toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
     });
 }
-
+function renderTransactions() {
+    var container = el('transactionsList');
+    if (!container || !DATA) return;
+    var list = filteredTx(), visible = list.slice(0, UI.txLimit), html = '', lastDay = '';
+    visible.forEach(function (t) {
+        var dk = dayKey(t.ts);
+        if (dk !== lastDay) { html += '<div class="tx-date-head">' + esc(formatDayHeading(t.ts)) + '</div>'; lastDay = dk; }
+        var st = txStyle(t), credit = t.amount > 0;
+        var badge = t.status === 'pending' ? ' <span class="status-badge status-pending">Pending</span>' :
+                    (t.status === 'failed' || t.status === 'cancelled') ? ' <span class="status-badge status-failed">' + esc(t.status.charAt(0).toUpperCase() + t.status.slice(1)) + '</span>' : '';
+        var dim = (t.status === 'failed' || t.status === 'cancelled') ? ' opacity-60' : '';
+        html += '<button type="button" class="tx-row p-4 sm:px-5 flex items-center justify-between gap-3' + dim + '" onclick="openReceiptById(\'' + t.id + '\')">' +
+            '<div class="flex items-center gap-3 min-w-0">' +
+            '<div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style="background:' + st.color + '22;color:' + st.color + '"><i class="fas fa-' + st.icon + '" aria-hidden="true"></i></div>' +
+            '<div class="min-w-0"><p class="font-bold text-slate-900 dark:text-white truncate">' + esc(t.name) + '</p>' +
+            '<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate">' + esc(t.category) + ' · ' + esc(ACCOUNT_NAMES[t.account].split(' ')[0]) + ' · ' + esc(new Date(t.ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) + badge + '</p></div></div>' +
+            '<div class="text-right shrink-0"><span class="font-bold text-base sm:text-lg amount-display ' + (credit ? 'text-green-600' : 'text-slate-900 dark:text-white') + '">' + (credit ? '+' : '−') + formatCurrency(Math.abs(t.amount)) + '</span>' +
+            '<div class="text-xs text-slate-400 mt-0.5"><i class="fas fa-receipt" aria-hidden="true"></i> Receipt</div></div></button>';
+    });
+    if (!list.length) html = '<div class="p-10 text-center text-slate-500 dark:text-slate-400"><i class="fas fa-inbox text-3xl mb-3 block" aria-hidden="true"></i>No transactions match your filters.</div>';
+    container.innerHTML = html;
+    el('txCount').textContent = list.length ? 'Showing ' + visible.length + ' of ' + list.length + ' transactions' : '';
+    show('txMore', list.length > visible.length);
+}
 function filterTransactions(type) {
-    renderTransactions(type);
-    showToast('Showing ' + type + ' transactions', 'info');
+    UI.txFilter = type; UI.txLimit = 25;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-filter]'), function (b) { b.classList.toggle('active', b.getAttribute('data-filter') === type); });
+    renderTransactions();
+}
+function showMoreTransactions() { UI.txLimit += 25; renderTransactions(); }
+function exportTransactionsCsv() {
+    var list = filteredTx();
+    if (!list.length) { showToast('Nothing to export for these filters.', 'info'); return; }
+    downloadFile('novapay-transactions-' + todayKey() + '.csv', 'text/csv;charset=utf-8', txToCsv(list));
+    showToast('Exported ' + list.length + ' transactions.', 'success');
 }
 
-// ===== MODALS - ADD MONEY =====
-function openAddMoneyModal() {
-    var modal = document.getElementById('addMoneyModal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-    }
+// ===== SELECT HELPERS =====
+function accountOptionsHtml(keys) {
+    return keys.map(function (k) { return '<option value="' + k + '">' + esc(acctLabel(k)) + ' — ' + formatCurrency(accountAvailable(k)) + '</option>'; }).join('');
 }
 
-function closeAddMoneyModal() {
-    var modal = document.getElementById('addMoneyModal');
-    if (modal) {
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-    }
+// ===== ADD MONEY =====
+function openAddMoneyModal(source) {
+    el('addMoneyForm').reset(); setError('depositError', '');
+    el('depositAccount').innerHTML = accountOptionsHtml(['checking', 'savings']);
+    if (source && DEPOSIT_SOURCES[source]) el('depositSource').value = source;
+    updateDepositHint();
+    openModal('addMoneyModal');
 }
-
-function quickAdd(amount) {
-    var input = document.getElementById('depositAmount');
-    if (input) input.value = amount;
-    showToast('$' + amount.toLocaleString() + ' ready to deposit!', 'info');
+function updateDepositHint() {
+    var s = el('depositSource').value, src = DEPOSIT_SOURCES[s];
+    var txt = src.settleMs ? 'Shows as pending, then becomes available in about ' + Math.max(1, Math.round(src.settleMs / 60000)) + ' min (demo speed — real banks take 1–3 business days).' : 'Available immediately.';
+    if (src.limit) txt += ' Limit ' + formatCurrency(src.limit) + ' per deposit.';
+    el('depositSourceHint').textContent = txt;
 }
-
+function quickAdd(amount) { el('depositAmount').value = amount.toFixed(2); setError('depositError', ''); }
 function handleAddMoney(e) {
     e.preventDefault();
-    var account = document.getElementById('depositAccount').value;
-    var amount = parseFloat(document.getElementById('depositAmount').value);
-    
-    if (!amount || amount <= 0) {
-        showToast('Please enter a valid amount', 'error');
-        return;
-    }
-    
-    BankApp.accounts[account].balance += amount;
-    BankApp.accounts[account].available += amount;
-    
-    var tx = {
-        id: Date.now(),
-        date: new Date(),
-        name: 'Deposit',
-        category: 'Transfer',
-        amount: amount,
-        type: 'credit',
-        icon: 'plus',
-        color: 'green',
-        status: 'completed',
-        from: 'External Account',
-        to: BankApp.accounts[account].name,
-        memo: 'Deposit'
-    };
-    BankApp.transactions.unshift(tx);
-    
-    updateDashboard();
-    renderTransactions();
-    closeAddMoneyModal();
-    showReceipt(tx);
-    addNotification('Deposit Received', 'Added ' + formatCurrency(amount) + ' to ' + BankApp.accounts[account].name + '.', 'success');
-    
-    var depositInput = document.getElementById('depositAmount');
-    if (depositInput) depositInput.value = '';
+    var account = el('depositAccount').value, source = el('depositSource').value;
+    var amount = parseAmount(el('depositAmount').value);
+    var err = validateDeposit(account, amount, source);
+    if (err) { setError('depositError', err); return; }
+    var tx = doDeposit(account, amount, source);
+    saveData(); closeModal('addMoneyModal'); renderAll(); showReceipt(tx);
 }
 
-// ===== MODALS - TRANSFER =====
-function openTransferModal() {
-    var modal = document.getElementById('transferModal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-    }
-    populateTransferFromOptions();
-    updateTransferOptions();
+// ===== TRANSFER =====
+function openTransferModal(prefillTo) {
+    el('transferForm').reset(); setError('transferError', '');
+    show('transferForm', true); show('transferReview', false); show('newBankFields', false);
+    el('transferFrom').innerHTML = accountOptionsHtml(['checking', 'savings']);
+    populateTransferTo(prefillTo);
+    updateTransferHints();
+    openModal('transferModal');
 }
-
-function closeTransferModal() {
-    var modal = document.getElementById('transferModal');
-    if (modal) {
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-    }
+function populateTransferTo(preferred) {
+    var from = el('transferFrom').value, sel = el('transferTo'), keep = preferred || sel.value;
+    var own = ['checking', 'savings', 'investment'].filter(function (k) { return k !== from; });
+    var html = '<optgroup label="Your accounts">' + own.map(function (k) { return '<option value="' + k + '">' + esc(acctLabel(k)) + '</option>'; }).join('') + '</optgroup>';
+    html += '<optgroup label="External banks">' + DATA.linkedBanks.map(function (b) { return '<option value="' + b.id + '">' + esc(b.name) + ' •••• ' + esc(b.last4) + '</option>'; }).join('') +
+            '<option value="__new">＋ Add a new external account…</option></optgroup>';
+    sel.innerHTML = html;
+    if (keep && Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
 }
-
-function populateTransferFromOptions() {
-    var from = document.getElementById('transferFrom');
-    if (!from) return;
-    var selected = from.value;
-    from.innerHTML =
-        '<option value="checking">\uD83D\uDCB3 Checking \u2022\u2022\u2022\u2022 4521</option>' +
-        '<option value="savings">\uD83C\uDFE6 Savings \u2022\u2022\u2022\u2022 8823</option>';
-    if (selected) from.value = selected;
+function updateTransferHints() {
+    var from = el('transferFrom').value, to = el('transferTo').value;
+    show('newBankFields', to === '__new');
+    el('availableBalance').textContent = formatCurrency(accountAvailable(from));
+    var ext = !isOwnAccount(to), limit = ext ? LIMITS.externalDaily : LIMITS.internalDaily;
+    var used = outflowToday(ext ? 'external_out' : 'transfer_out');
+    el('transferLimitHint').textContent = '· Daily limit left: ' + formatCurrency(Math.max(0, round2(limit - used)));
 }
-
-function updateTransferOptions() {
-    var from = document.getElementById('transferFrom');
-    var to = document.getElementById('transferTo');
-    var externalDetails = document.getElementById('externalBankDetails');
-    
-    if (from && to && externalDetails) {
-        var toValue = to.value;
-        if (['chase', 'bofa', 'wells', 'citi', 'other'].indexOf(toValue) !== -1) {
-            externalDetails.classList.remove('hidden');
-        } else {
-            externalDetails.classList.add('hidden');
-        }
-    }
-    
-    var availEl = document.getElementById('availableBalance');
-    if (availEl && from) {
-        availEl.textContent = formatCurrency(BankApp.accounts[from.value].balance);
-    }
+function shortcutExternalTransfer(bankId) {
+    openTransferModal(bankId);
 }
-
-function handleTransfer(e) {
+function handleTransferReview(e) {
     e.preventDefault();
-    var from = document.getElementById('transferFrom').value;
-    var to = document.getElementById('transferTo').value;
-    var amount = parseFloat(document.getElementById('transferAmount').value);
-    var memoEl = document.getElementById('transferMemo');
-    var memo = (memoEl && memoEl.value) || 'Transfer';
-    
-    if (!amount || amount <= 0) {
-        showToast('Please enter a valid amount', 'error');
-        return;
+    var from = el('transferFrom').value, toVal = el('transferTo').value;
+    var amount = parseAmount(el('transferAmount').value);
+    var memo = el('transferMemo').value.trim().slice(0, 60);
+    var bank = null, err = '';
+    if (toVal === '__new') {
+        var name = el('extBankName').value.trim(), holder = el('extHolder').value.trim();
+        var routing = el('extRouting').value.trim(), acct = el('extAccount').value.trim();
+        if (name.length < 2) err = 'Enter the bank name.';
+        else if (holder.length < 2) err = 'Enter the account holder name.';
+        else if (!validRouting(routing)) err = 'That routing number isn\'t valid. It must be 9 digits and pass the bank checksum.';
+        else if (!/^\d{8,17}$/.test(acct)) err = 'Account number must be 8–17 digits.';
+        else bank = { id: uid('bank_'), name: name, holder: holder, last4: acct.slice(-4), type: 'Checking', routing: routing, isNew: true, save: el('extSave').checked };
+    } else if (toVal.indexOf('bank_') === 0) {
+        bank = DATA.linkedBanks.filter(function (b) { return b.id === toVal; })[0];
+        if (!bank) err = 'That bank is no longer linked.';
     }
-    if (amount > BankApp.accounts[from].balance) {
-        showToast('Insufficient funds', 'error');
-        return;
-    }
-    if (from === to) {
-        showToast('Cannot transfer to the same account', 'error');
-        return;
-    }
-    
-    BankApp.accounts[from].balance -= amount;
-    BankApp.accounts[from].available -= amount;
-    
-    var toName = to === 'chase' ? 'Chase Bank' :
-                 to === 'bofa' ? 'Bank of America' :
-                 to === 'wells' ? 'Wells Fargo' :
-                 to === 'citi' ? 'Citibank' :
-                 to === 'other' ? 'External Bank' :
-                 BankApp.accounts[to].name;
-    
-    if (BankApp.accounts[to] && !['chase', 'bofa', 'wells', 'citi', 'other'].includes(to)) {
-        BankApp.accounts[to].balance += amount;
-        BankApp.accounts[to].available += amount;
-    }
-    
-    var tx = {
-        id: Date.now(),
-        date: new Date(),
-        name: 'Transfer to ' + toName,
-        category: 'Transfer',
-        amount: -amount,
-        type: 'debit',
-        icon: 'paper-plane',
-        color: 'blue',
-        status: 'completed',
-        from: BankApp.accounts[from].name,
-        to: toName,
-        memo: memo
-    };
-    
-    BankApp.transactions.unshift(tx);
-    updateDashboard();
-    renderTransactions();
-    closeTransferModal();
-    showReceipt(tx);
-    addNotification('Transfer Successful', 'Sent ' + formatCurrency(amount) + ' to ' + toName + '.', 'success');
-    
-    var transferAmount = document.getElementById('transferAmount');
-    var transferMemo = document.getElementById('transferMemo');
-    if (transferAmount) transferAmount.value = '';
-    if (transferMemo) transferMemo.value = '';
+    if (!err) err = validateTransfer(from, bank ? bank.id : toVal, amount);
+    if (err) { setError('transferError', err); return; }
+    setError('transferError', '');
+    UI.pendingTransfer = { from: from, to: toVal, bank: bank, amount: amount, memo: memo };
+    var rows = [
+        ['From', acctLabel(from)],
+        ['To', bank ? bank.name + ' •••• ' + bank.last4 : acctLabel(toVal)],
+        ['Amount', formatCurrency(amount)],
+        ['Arrives', bank ? 'About 2 minutes (demo). Real banks take 1–3 business days.' : 'Instantly'],
+        ['Memo', memo || '—']
+    ];
+    el('reviewRows').innerHTML = rows.map(function (r) { return '<div class="np-summary-row"><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>'; }).join('');
+    el('reviewNote').textContent = (bank && amount >= LIMITS.reauthAbove) ? 'For your security you\'ll be asked for your password before this is sent.' : '';
+    show('transferForm', false); show('transferReview', true);
+}
+function backToTransferForm() { show('transferReview', false); show('transferForm', true); }
+function confirmTransfer() {
+    var p = UI.pendingTransfer;
+    if (!p || UI.busy) return;
+    if (p.bank && p.amount >= LIMITS.reauthAbove) {
+        requestReauth('Transfers of ' + formatCurrency(LIMITS.reauthAbove) + ' or more to an external bank need your password.', execTransfer);
+    } else execTransfer();
+}
+function execTransfer() {
+    var p = UI.pendingTransfer;
+    if (!p || UI.busy) return;
+    UI.busy = true;
+    try {
+        var err = validateTransfer(p.from, p.bank ? p.bank.id : p.to, p.amount);   // re-check: balances may have changed
+        if (err) { backToTransferForm(); setError('transferError', err); return; }
+        var tx;
+        if (p.bank) {
+            if (p.bank.isNew && p.bank.save) {
+                DATA.linkedBanks.push({ id: p.bank.id, name: p.bank.name, holder: p.bank.holder, last4: p.bank.last4, type: p.bank.type, routing: p.bank.routing });
+            }
+            tx = doExternalTransfer(p.from, p.bank, p.amount, p.memo);
+        } else tx = doInternalTransfer(p.from, p.to, p.amount, p.memo);
+        UI.pendingTransfer = null;
+        saveData(); closeModal('transferModal'); renderAll(); showReceipt(tx);
+    } finally { UI.busy = false; }
 }
 
-function shortcutExternalTransfer(bank) {
-    var map = { chase: 'Chase Bank', bofa: 'Bank of America', wells: 'Wells Fargo', citi: 'Citibank', usbank: 'U.S. Bank' };
-    var bankName = map[bank] || 'External Bank';
-    openTransferModal();
-    var transferFrom = document.getElementById('transferFrom');
-    var transferTo = document.getElementById('transferTo');
-    var transferAmount = document.getElementById('transferAmount');
-    var transferMemo = document.getElementById('transferMemo');
-    if (transferFrom) transferFrom.value = 'checking';
-    if (transferTo) transferTo.value = bank;
-    if (transferAmount) transferAmount.value = '150';
-    if (transferMemo) transferMemo.value = 'Quick transfer to ' + bankName;
-    updateTransferOptions();
-    showToast('Shortcut prepared for ' + bankName + '.', 'success');
-}
-
-// ===== MODALS - PAY BILLS =====
+// ===== PAY BILLS =====
 function openPayBillsModal() {
-    var modal = document.getElementById('payBillsModal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-    }
+    el('payBillForm').reset(); setError('billError', '');
+    el('billPayee').innerHTML = BILL_PAYEES.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
+    el('billFromAccount').innerHTML = accountOptionsHtml(['checking', 'savings']);
+    var d = el('billDate'); d.min = todayKey(); d.value = todayKey();
+    updateBillDateHint();
+    openModal('payBillsModal');
 }
-
-function closePayBillsModal() {
-    var modal = document.getElementById('payBillsModal');
-    if (modal) {
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-    }
+function updateBillDateHint() {
+    var v = el('billDate').value, future = v && v > todayKey();
+    el('billSubmit').innerHTML = '<i class="fas fa-paper-plane" aria-hidden="true"></i> ' + (future ? 'Schedule payment' : 'Pay bill');
+    el('billDateHint').textContent = future ? 'Scheduled payments leave your account on that date. You can cancel before then.' : 'Today — paid immediately.';
 }
-
 function handlePayBill(e) {
     e.preventDefault();
-    var payeeSelect = document.getElementById('billPayee');
-    var payeeName = payeeSelect.options[payeeSelect.selectedIndex].text;
-    var amount = parseFloat(document.getElementById('billAmount').value);
-    var fromAccount = document.getElementById('billFromAccount').value;
-    
-    if (!amount || amount <= 0) {
-        showToast('Please enter a valid amount', 'error');
-        return;
-    }
-    if (amount > BankApp.accounts[fromAccount].balance) {
-        showToast('Insufficient funds', 'error');
-        return;
-    }
-    
-    BankApp.accounts[fromAccount].balance -= amount;
-    BankApp.accounts[fromAccount].available -= amount;
-    
-    var tx = {
-        id: Date.now(),
-        date: new Date(),
-        name: payeeName,
-        category: 'Bills & Utilities',
-        amount: -amount,
-        type: 'debit',
-        icon: 'file-invoice-dollar',
-        color: 'purple',
-        status: 'completed',
-        from: BankApp.accounts[fromAccount].name,
-        to: payeeName,
-        memo: 'Bill Payment'
-    };
-    
-    BankApp.transactions.unshift(tx);
-    updateDashboard();
-    renderTransactions();
-    closePayBillsModal();
-    showReceipt(tx);
-    showToast('Bill payment of ' + formatCurrency(amount) + ' scheduled', 'success');
-    
-    var billAmount = document.getElementById('billAmount');
-    if (billAmount) billAmount.value = '';
+    var payee = BILL_PAYEES.filter(function (p) { return p.id === el('billPayee').value; })[0];
+    var from = el('billFromAccount').value, amount = parseAmount(el('billAmount').value), date = el('billDate').value;
+    var err = validateBill(from, amount, date);
+    if (err) { setError('billError', err); return; }
+    var tx = doBill(payee, from, amount, date, 'Bill payment');
+    saveData(); closeModal('payBillsModal'); renderAll(); showReceipt(tx);
 }
 
 // ===== RECEIPTS =====
-function showReceipt(transaction) {
-    var modal = document.getElementById('receiptModal');
-    var isCredit = transaction.type === 'credit';
-    
-    var receiptId = document.getElementById('receiptId');
-    var receiptDate = document.getElementById('receiptDate');
-    var receiptAmount = document.getElementById('receiptAmount');
-    var receiptFrom = document.getElementById('receiptFrom');
-    var receiptTo = document.getElementById('receiptTo');
-    var receiptToDetail = document.getElementById('receiptToDetail');
-    var receiptMemo = document.getElementById('receiptMemo');
-    var watermark = document.getElementById('receiptWatermark');
-    
-    if (receiptId) receiptId.textContent = '#TXN-' + Date.now().toString().slice(-8);
-    if (receiptDate) receiptDate.textContent = transaction.date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' EST';
-    if (receiptAmount) {
-        receiptAmount.textContent = formatCurrency(Math.abs(transaction.amount));
-        receiptAmount.className = 'text-5xl font-bold amount-display ' + (isCredit ? 'text-green-600' : 'gold-text');
-    }
-    if (receiptFrom) receiptFrom.textContent = transaction.from || BankApp.accounts.checking.name;
-    if (receiptTo) receiptTo.textContent = transaction.to || transaction.name;
-    if (receiptToDetail) receiptToDetail.textContent = transaction.toDetail || '';
-    if (receiptMemo) receiptMemo.textContent = transaction.memo || 'General Transfer';
-    if (watermark) {
-        watermark.textContent = isCredit ? 'RECEIVED' : 'SENT';
-        watermark.style.color = isCredit ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)';
-    }
-    
-    if (modal) {
-        modal.classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
-    }
+function openReceiptById(id) {
+    var t = DATA.tx.filter(function (x) { return x.id === id; })[0];
+    if (t) showReceipt(t);
 }
-
-function closeReceiptModal() {
-    var modal = document.getElementById('receiptModal');
-    if (modal) {
-        modal.classList.add('hidden');
-        document.body.style.overflow = 'auto';
-    }
+function showReceipt(t) {
+    UI.receiptTx = t;
+    var credit = t.amount > 0;
+    var statusMap = {
+        completed: ['CONFIRMED', 'bg-green-100 text-green-700', 'fa-check-circle', 'Completed', ''],
+        pending: ['PENDING', 'bg-amber-100 text-amber-700', 'fa-clock', 'Pending', 'pending'],
+        scheduled: ['SCHEDULED', 'bg-blue-100 text-blue-700', 'fa-calendar-check', 'Scheduled', 'pending'],
+        failed: ['FAILED', 'bg-red-100 text-red-700', 'fa-times-circle', 'Failed', 'failed'],
+        cancelled: ['CANCELLED', 'bg-red-100 text-red-700', 'fa-ban', 'Cancelled', 'failed']
+    };
+    var sm = statusMap[t.status] || statusMap.completed;
+    el('receiptId').textContent = t.ref;
+    el('receiptDate').textContent = t.status === 'scheduled' ? 'Scheduled for ' + new Date(t.dueDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : formatDateTime(t.ts);
+    var st = el('receiptStatus'); st.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ' + sm[1];
+    st.innerHTML = '<i class="fas ' + sm[2] + '" aria-hidden="true"></i>' + sm[0];
+    el('receiptCategory').textContent = t.category;
+    var amt = el('receiptAmount');
+    amt.textContent = (credit ? '+' : '−') + formatCurrency(Math.abs(t.amount));
+    amt.className = 'text-3xl font-bold amount-display ' + (credit ? 'text-green-600' : 'text-slate-900 dark:text-white');
+    el('receiptFrom').textContent = credit ? t.counterparty : acctLabel(t.account);
+    el('receiptTo').textContent = credit ? acctLabel(t.account) : t.counterparty;
+    el('receiptMemo').textContent = t.memo || '—';
+    var wm = el('receiptWatermark');
+    wm.textContent = t.status === 'completed' ? (credit ? 'RECEIVED' : 'SENT') : sm[0];
+    wm.style.color = t.status === 'completed' ? (credit ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.08)') : 'rgba(100,116,139,0.1)';
+    var stamp = el('receiptStamp'); stamp.className = 'stamp ' + sm[4];
+    el('receiptStampText').textContent = sm[3];
+    el('receiptStampIcon').className = 'fas ' + sm[2] + ' text-2xl mb-1 block';
+    var note = el('receiptNote'), msg = '';
+    if (t.status === 'pending') msg = 'Funds are still clearing. In this demo that takes a couple of minutes; real banks take 1–3 business days.';
+    if (t.status === 'failed') msg = 'This payment could not be completed because the account did not have enough funds on the due date.';
+    note.textContent = msg; note.classList.toggle('hidden', !msg);
+    openModal('receiptModal');
 }
-
 function downloadReceipt() {
-    showToast('Receipt downloaded successfully!', 'success');
-    setTimeout(function() { closeReceiptModal(); }, 1000);
+    document.body.classList.add('print-receipt');
+    setTimeout(function () { window.print(); }, 50);
+    setTimeout(function () { document.body.classList.remove('print-receipt'); }, 60000);
+    showToast('Choose “Save as PDF” in the print screen.', 'info', 4000);
 }
-
-// ===== SPENDING INSIGHTS =====
-function showSpendingInsights() {
-    var insights = document.getElementById('spendingInsights');
-    if (insights) {
-        insights.classList.remove('hidden');
-        insights.scrollIntoView({ behavior: 'smooth' });
-    }
-    
-    if (!spendingChart) {
-        var ctx = document.getElementById('spendingChart');
-        if (ctx) {
-            spendingChart = new Chart(ctx.getContext('2d'), {
-                type: 'doughnut',
-                data: {
-                    labels: BankApp.spendingCategories.map(function(c) { return c.name; }),
-                    datasets: [{
-                        data: BankApp.spendingCategories.map(function(c) { return c.amount; }),
-                        backgroundColor: BankApp.spendingCategories.map(function(c) { return c.color; }),
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    cutout: '70%'
-                }
-            });
-        }
-    }
-    
-    var total = BankApp.spendingCategories.reduce(function(sum, c) { return sum + c.amount; }, 0);
-    var categoriesHtml = '<div class="mb-4"><p class="text-sm text-slate-500 dark:text-slate-400">Total Spending</p><p class="text-3xl font-bold text-slate-900 dark:text-white">' + formatCurrency(total) + '</p></div>';
-    
-    BankApp.spendingCategories.forEach(function(cat) {
-        var percentage = ((cat.amount / total) * 100).toFixed(1);
-        categoriesHtml += 
-            '<div class="spending-category flex items-center gap-4 p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer">' +
-                '<div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: ' + cat.color + '20">' +
-                    '<i class="fas fa-' + cat.icon + '" style="color: ' + cat.color + '"></i>' +
-                '</div>' +
-                '<div class="flex-1">' +
-                    '<div class="flex justify-between mb-1">' +
-                        '<span class="font-bold text-slate-900 dark:text-white">' + cat.name + '</span>' +
-                        '<span class="font-bold text-slate-900 dark:text-white">' + formatCurrency(cat.amount) + '</span>' +
-                    '</div>' +
-                    '<div class="w-full bg-slate-200 dark:bg-slate-600 rounded-full h-2">' +
-                        '<div class="progress-bar h-2 rounded-full" style="width: ' + percentage + '%; background-color: ' + cat.color + '"></div>' +
-                    '</div>' +
-                    '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">' + percentage + '% of total</p>' +
-                '</div>' +
-            '</div>';
-    });
-    
-    var container = document.getElementById('spendingCategories');
-    if (container) container.innerHTML = categoriesHtml;
+function copyReceiptRef() {
+    var t = UI.receiptTx;
+    if (!t) return;
+    var done = function () { showToast('Reference ' + t.ref + ' copied.', 'success'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.ref).then(done, function () { fallbackCopy(t.ref, done); });
+    else fallbackCopy(t.ref, done);
 }
-
-function hideSpendingInsights() {
-    var insights = document.getElementById('spendingInsights');
-    if (insights) insights.classList.add('hidden');
+function fallbackCopy(text, cb) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); cb(); } catch (e) { showToast('Could not copy. Reference: ' + text, 'info'); }
+    ta.remove();
 }
 
 // ===== NOTIFICATIONS =====
 function updateNotificationBadge() {
-    var unreadCount = BankApp.notifications.filter(function(n) { return !n.read; }).length;
-    var badge = document.getElementById('notificationBadge');
-    if (!badge) return;
-    if (unreadCount > 0) {
-        badge.classList.remove('hidden');
-        badge.textContent = unreadCount > 99 ? '99+' : unreadCount;
-    } else {
-        badge.classList.add('hidden');
-    }
+    var badge = el('notificationBadge');
+    if (!badge || !DATA) return;
+    var unread = DATA.notifications.filter(function (n) { return !n.read; }).length;
+    badge.classList.toggle('hidden', unread === 0);
+    badge.textContent = unread > 99 ? '99+' : unread;
 }
-
-function addNotification(title, message, type) {
-    BankApp.notifications.unshift({
-        id: Date.now(),
-        title: title,
-        message: message,
-        time: 'Just now',
-        read: false,
-        type: type || 'info'
-    });
-    if (BankApp.notifications.length > 30) BankApp.notifications.pop();
-    updateNotificationBadge();
+function renderNotificationList() {
+    var unread = DATA.notifications.filter(function (n) { return !n.read; }).length;
+    var count = el('notifCount'); count.textContent = unread; count.classList.toggle('hidden', unread === 0);
+    var style = { success: ['bg-green-100 text-green-600', 'check'], warning: ['bg-amber-100 text-amber-600', 'exclamation'], info: ['bg-blue-100 text-blue-600', 'info'] };
+    el('notifList').innerHTML = DATA.notifications.length ? DATA.notifications.map(function (n) {
+        var s = style[n.type] || style.info;
+        return '<button type="button" class="tx-row p-4 border-b border-slate-100 dark:border-slate-700 flex items-start gap-3 ' + (n.read ? '' : 'bg-blue-50 dark:bg-blue-900/20') + '" onclick="readNotification(\'' + n.id + '\')">' +
+            '<div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 ' + s[0] + '"><i class="fas fa-' + s[1] + '" aria-hidden="true"></i></div>' +
+            '<div class="flex-1 min-w-0"><p class="font-bold text-slate-900 dark:text-white text-sm">' + esc(n.title) + '</p><p class="text-sm text-slate-600 dark:text-slate-400 mt-1">' + esc(n.message) + '</p><p class="text-xs text-slate-400 mt-2">' + esc(timeAgo(n.ts)) + '</p></div>' +
+            (n.read ? '' : '<span class="w-2 h-2 bg-blue-500 rounded-full mt-2 shrink-0" aria-label="Unread"></span>') + '</button>';
+    }).join('') : '<p class="p-8 text-center text-slate-500 dark:text-slate-400 text-sm">No notifications yet.</p>';
 }
-
 function showNotifications() {
-    updateNotificationBadge();
-    var unreadCount = BankApp.notifications.filter(function(n) { return !n.read; }).length;
-    
-    var modal = document.createElement('div');
-    modal.id = 'notificationsModal';
-    modal.className = 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-end p-4 pt-20';
-    modal.onclick = function(e) { if (e.target === modal) modal.remove(); };
-    
-    var html = 
-        '<div class="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-md modal-enter max-h-[80vh] overflow-hidden">' +
-            '<div class="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">' +
-                '<h3 class="font-bold text-slate-900 dark:text-white text-lg">Notifications ' + (unreadCount > 0 ? '<span class="bg-red-500 text-white text-xs px-2 py-1 rounded-full ml-2">' + unreadCount + '</span>' : '') + '</h3>' +
-                '<button onclick="this.closest(\'#notificationsModal\').remove()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center text-slate-500 dark:text-slate-300">' +
-                    '<i class="fas fa-times"></i>' +
-                '</button>' +
-            '</div>' +
-            '<div class="overflow-y-auto max-h-[60vh]">';
-    
-    BankApp.notifications.forEach(function(n) {
-        html += 
-            '<div class="p-4 border-b border-slate-100 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer ' + (n.read ? '' : 'bg-blue-50 dark:bg-blue-900/20') + '" onclick="openNotificationDetail(' + n.id + ')">' +
-                '<div class="flex items-start gap-3">' +
-                    '<div class="w-10 h-10 rounded-full flex items-center justify-center ' + (n.type === 'success' ? 'bg-green-100 text-green-600' : n.type === 'warning' ? 'bg-amber-100 text-amber-600' : 'bg-blue-100 text-blue-600') + '">' +
-                        '<i class="fas fa-' + (n.type === 'success' ? 'check' : n.type === 'warning' ? 'exclamation' : 'info') + '"></i>' +
-                    '</div>' +
-                    '<div class="flex-1">' +
-                        '<p class="font-bold text-slate-900 dark:text-white text-sm">' + n.title + '</p>' +
-                        '<p class="text-sm text-slate-600 dark:text-slate-400 mt-1">' + n.message + '</p>' +
-                        '<p class="text-xs text-slate-400 mt-2">' + n.time + '</p>' +
-                    '</div>' +
-                    (n.read ? '' : '<span class="w-2 h-2 bg-blue-500 rounded-full mt-2"></span>') +
-                '</div>' +
-            '</div>';
-    });
-    
-    html += 
-            '</div>' +
-            '<div class="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-700">' +
-                '<button onclick="markAllNotificationsRead()" class="w-full text-center text-blue-900 dark:text-blue-400 font-bold text-sm hover:underline">Mark all as read</button>' +
-            '</div>' +
-        '</div>';
-    
-    modal.innerHTML = html;
-    document.body.appendChild(modal);
+    renderNotificationList();
+    openModal('notificationsModal');
 }
-
-function openNotificationDetail(id) {
-    var notif = BankApp.notifications.find(function(n) { return n.id === id; });
-    if (!notif) return;
-    notif.read = true;
-    updateNotificationBadge();
-    showToast(notif.title + ': ' + notif.message, notif.type || 'info');
-    var modal = document.getElementById('notificationsModal');
-    if (modal) modal.remove();
+function readNotification(id) {
+    var n = DATA.notifications.filter(function (x) { return x.id === id; })[0];
+    if (n && !n.read) { n.read = true; saveData(); renderNotificationList(); updateNotificationBadge(); }
 }
-
 function markAllNotificationsRead() {
-    BankApp.notifications.forEach(function(n) { n.read = true; });
+    DATA.notifications.forEach(function (n) { n.read = true; });
+    saveData(); renderNotificationList(); updateNotificationBadge();
     showToast('All notifications marked as read', 'success');
-    updateNotificationBadge();
 }
-
-// ===== DARK MODE =====
-function toggleDarkMode() {
-    var html = document.documentElement;
-    var icon = document.getElementById('themeIcon');
-    if (html.classList.contains('dark')) {
-        html.classList.remove('dark');
-        localStorage.setItem('theme', 'light');
-        if (icon) icon.className = 'fas fa-sun';
-    } else {
-        html.classList.add('dark');
-        localStorage.setItem('theme', 'dark');
-        if (icon) icon.className = 'fas fa-moon';
-    }
-}
-
-// ===== MISC =====
-function selectAccount(type) {
-    showToast(BankApp.accounts[type].name + ' selected', 'info');
-}
-
-// ===== CLICK OUTSIDE TO CLOSE =====
-window.onclick = function(event) {
-    if (event.target.id === 'loginModal') toggleLogin();
-    if (event.target.id === 'addMoneyModal') closeAddMoneyModal();
-    if (event.target.id === 'transferModal') closeTransferModal();
-    if (event.target.id === 'receiptModal') closeReceiptModal();
-    if (event.target.id === 'payBillsModal') closePayBillsModal();
-    if (event.target.id === 'enrollModal') closeEnrollModal();
-};
-
-document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') {
-        closeAddMoneyModal();
-        closeTransferModal();
-        closePayBillsModal();
-        closeReceiptModal();
-        closeEnrollModal();
-        var loginModal = document.getElementById('loginModal');
-        if (loginModal && !loginModal.classList.contains('hidden')) toggleLogin();
-        var notifModal = document.getElementById('notificationsModal');
-        if (notifModal) notifModal.remove();
-    }
-});
-
-window.addEventListener('scroll', function() {
-    var nav = document.querySelector('nav');
-    if (nav) {
-        if (window.scrollY > 10) nav.classList.add('shadow-md');
-        else nav.classList.remove('shadow-md');
-    }
-});

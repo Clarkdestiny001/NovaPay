@@ -4,930 +4,166 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NovaPay | Account Settings</title>
+    <meta name="description" content="Manage your NovaPay profile, cards, security and preferences (fictional demo bank).">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e3a8a'/%3E%3Ctext x='32' y='44' font-size='34' font-family='Arial' font-weight='700' text-anchor='middle' fill='white'%3EN%3C/text%3E%3C/svg%3E">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                var dark = t === 'light' ? false : t === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true;
+                document.documentElement.classList.toggle('dark', dark);
+            } catch (e) { document.documentElement.classList.add('dark'); }
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config = { darkMode: 'class', theme: { extend: { screens: { xs: '480px' } } } };</script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <script src="common.js" defer></script>
+    <script src="settings.js" defer></script>
 </head>
 <body class="bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 min-h-screen">
 
+    <div id="toastContainer" aria-live="polite" class="fixed top-4 right-4 left-4 sm:left-auto z-[10000] space-y-3 flex flex-col items-end pointer-events-none"></div>
+
     <!-- Back Button -->
-    <div class="max-w-4xl mx-auto px-2 pt-6" id="topBackBar">
-        <a href="index.html" class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-blue-400 font-medium smooth-transition">
-            <i class="fas fa-arrow-left"></i> Back to Dashboard
+    <div class="max-w-4xl mx-auto px-4 pt-6 flex items-center justify-between" id="topBackBar">
+        <a href="index.html" class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-blue-400 font-medium smooth-transition py-2">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to dashboard
         </a>
+        <button type="button" onclick="toggleDarkMode()" class="w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle dark mode"><i class="fas fa-moon" id="themeIcon" aria-hidden="true"></i></button>
     </div>
 
-    <!-- Settings Container -->
-    <div class="max-w-4xl mx-auto px-2 py-8 pb-24">
+    <div class="max-w-4xl mx-auto px-4 py-6 pb-24">
 
-        <!-- Header -->
-        <div class="mb-8" id="pageHeader">
-            <h1 class="text-3xl font-bold text-slate-900 dark:text-white">Account Settings</h1>
-            <p class="text-slate-500 dark:text-slate-400 mt-1">Manage your profile, security, and preferences.</p>
+        <div class="mb-6" id="pageHeader">
+            <h1 class="text-3xl font-bold text-slate-900 dark:text-white">Account settings</h1>
+            <p class="text-slate-500 dark:text-slate-400 mt-1">Manage your profile, security, cards and preferences. Changes save automatically.</p>
         </div>
 
         <!-- Profile Card -->
-        <div class="relative overflow-hidden rounded-3xl border border-blue-200/30 bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 p-6 sm:p-7 shadow-2xl mb-6" id="profileCard">
-            <div class="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/5 blur-2xl"></div>
-            <div class="absolute -bottom-16 -left-10 w-48 h-48 rounded-full bg-blue-400/10 blur-3xl"></div>
+        <div class="relative overflow-hidden rounded-3xl border border-blue-200/30 bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 p-5 sm:p-7 shadow-2xl mb-6" id="profileCard">
+            <div class="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/5 blur-2xl pointer-events-none"></div>
             <div class="relative flex items-center gap-4 sm:gap-5">
-                <div class="relative cursor-pointer group shrink-0" onclick="document.getElementById('avatarInput').click()">
-                    <div class="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg ring-2 ring-amber-400/50 relative overflow-hidden">
+                <button type="button" class="relative group shrink-0 rounded-full" onclick="document.getElementById('avatarInput').click()" aria-label="Change profile picture">
+                    <div class="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg ring-2 ring-amber-400/50 relative overflow-hidden">
                         <span id="settingsAvatarInitial">A</span>
                         <img id="settingsAvatarImg" class="w-full h-full rounded-full object-cover hidden absolute inset-0" src="" alt="Profile picture">
                     </div>
-                    <div class="absolute bottom-0 right-0 w-6 h-6 bg-amber-400 rounded-full flex items-center justify-center text-slate-900 text-xs border-2 border-slate-900 group-hover:scale-110 transition-transform">
-                        <i class="fas fa-camera"></i>
-                    </div>
-                    <input type="file" id="avatarInput" accept="image/*" class="hidden" onchange="handleAvatarUpload(event)">
-                </div>
+                    <div class="absolute bottom-0 right-0 w-6 h-6 bg-amber-400 rounded-full flex items-center justify-center text-slate-900 text-xs border-2 border-slate-900"><i class="fas fa-camera" aria-hidden="true"></i></div>
+                </button>
+                <input type="file" id="avatarInput" accept="image/*" class="hidden" onchange="handleAvatarUpload(event)">
                 <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <h4 class="font-bold text-white text-lg sm:text-xl truncate" id="settingsDisplayName">Clark Destiny</h4>
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-[10px] font-bold uppercase tracking-wide">
-                            <i class="fas fa-crown text-[9px]"></i> Premium
-                        </span>
+                        <h2 class="font-bold text-lg sm:text-xl truncate" style="color:#fff" id="settingsDisplayName">—</h2>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-[10px] font-bold uppercase tracking-wide"><i class="fas fa-crown text-[9px]" aria-hidden="true"></i> Premium</span>
                     </div>
-                    <p class="text-xs sm:text-sm text-blue-200/80 mt-1">Member since 2023 &middot; Account #4521-&#8226;&#8226;&#8226;&#8226;-8823</p>
+                    <p class="text-xs sm:text-sm text-blue-200/80 mt-1" id="profileSub">—</p>
                 </div>
-                <button onclick="navigateTo('settingsPersonal','Personal Information')" class="shrink-0 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition backdrop-blur-sm">
-                    <i class="fas fa-pen"></i> <span class="hidden sm:inline">Edit</span>
-                </button>
+                <button type="button" onclick="navigateTo('settingsPersonal','Personal information')" class="shrink-0 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold transition" style="color:#fff"><i class="fas fa-pen" aria-hidden="true"></i> <span class="hidden sm:inline">Edit</span></button>
             </div>
         </div>
 
         <!-- ============ LIST VIEW ============ -->
         <div id="settingsListView">
             <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700 mb-6">
-                <button onclick="window.location.href='index.html'" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-receipt text-blue-600 dark:text-blue-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Transaction History</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">View all your transactions</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <a href="index.html#transactions" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-receipt text-blue-600 dark:text-blue-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Transaction history</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Search, filter and export</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
+                </a>
+                <button type="button" onclick="navigateTo('settingsLimits','Account limits')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-gauge-high text-teal-600 dark:text-teal-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Account limits</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">What you've used today</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="navigateTo('settingsLimits','Account Limits')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-gauge-high text-teal-600 dark:text-teal-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Account Limits</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">View your transaction limits</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsBankCardMenu','Bank card / account')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center"><i class="fas fa-credit-card text-purple-600 dark:text-purple-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Bank card / account</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Debit card, account details, statements</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="navigateTo('settingsBankCardMenu','Bank Card / Account')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center"><i class="fas fa-credit-card text-purple-600 dark:text-purple-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Bank Card / Account</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage your debit card</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsPersonal','Personal information')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-id-card text-indigo-600 dark:text-indigo-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Personal information</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Name, email, phone &amp; address</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="navigateTo('settingsPersonal','Personal Information')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-id-card text-indigo-600 dark:text-indigo-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Personal Information</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Name, email, phone &amp; address</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                </button>
-                <button onclick="navigateTo('settingsExternalBanks','Linked External Banks')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center"><i class="fas fa-building-columns text-sky-600 dark:text-sky-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Linked External Banks</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">5 connected institutions</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsExternalBanks','Linked external banks')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center"><i class="fas fa-building-columns text-sky-600 dark:text-sky-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Linked external banks</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" id="bankCountSub">—</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
             </div>
 
             <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                <button onclick="navigateTo('settingsSecurity','Security Center')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center"><i class="fas fa-shield-halved text-red-600 dark:text-red-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Security Center</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Protect your funds</p>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <span class="w-2 h-2 rounded-full bg-red-500"></span>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs"></i>
-                    </div>
+                <button type="button" onclick="navigateTo('settingsSecurity','Security center')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center"><i class="fas fa-shield-halved text-red-600 dark:text-red-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Security center</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" id="securitySub">Protect your funds</p></div></div>
+                    <div class="flex items-center gap-2 shrink-0"><span id="securityDot" class="w-2 h-2 rounded-full bg-red-500 hidden" title="Action recommended"></span><i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs" aria-hidden="true"></i></div>
                 </button>
-                <button onclick="navigateTo('settingsCustomerService','Customer Service Center')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-headset text-teal-600 dark:text-teal-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Customer Service Center</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">24/7 support &amp; live chat</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsCustomerService','Customer service')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-headset text-teal-600 dark:text-teal-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Customer service</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Secure messages, FAQs &amp; contact</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="navigateTo('settingsNotifications','Notifications')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-bell text-indigo-600 dark:text-indigo-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Notifications</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage alerts &amp; preferences</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsNotifications','Notifications')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-bell text-indigo-600 dark:text-indigo-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Notifications</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Alerts &amp; preferences</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="navigateTo('settingsPreferences','Appearance &amp; Privacy')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-sliders text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Appearance &amp; Privacy</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Theme, display &amp; data controls</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="navigateTo('settingsPreferences','Appearance &amp; privacy')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-sliders text-slate-600 dark:text-slate-300" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Appearance &amp; privacy</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Theme, data export &amp; reset</p></div></div>
+                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0" aria-hidden="true"></i>
                 </button>
-                <button onclick="showToast('Thanks for the love! Redirecting to the App Store...', 'success')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 shrink-0 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center"><i class="fas fa-star text-amber-600 dark:text-amber-400"></i></div>
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Rate Us</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Share your feedback</p>
-                        </div>
-                    </div>
-                    <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
+                <button type="button" onclick="signOutFromSettings()" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
+                    <div class="flex items-center gap-3 min-w-0"><div class="w-11 h-11 shrink-0 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center"><i class="fas fa-right-from-bracket text-amber-600 dark:text-amber-400" aria-hidden="true"></i></div>
+                    <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Sign out</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">End your session on this device</p></div></div>
                 </button>
             </div>
         </div>
 
-        <!-- ============ DETAIL VIEW ============ -->
+        <!-- ============ DETAIL VIEW (panels are filled in by settings.js) ============ -->
         <div id="settingsDetailView" class="hidden">
-            <button onclick="goBack()" class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-blue-400 font-medium smooth-transition mb-5">
-                <i class="fas fa-chevron-left"></i> <span id="detailTitle">Back</span>
+            <button type="button" onclick="goBack()" class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-blue-400 font-medium smooth-transition mb-5 py-2">
+                <i class="fas fa-chevron-left" aria-hidden="true"></i> <span id="detailTitle">Back</span>
             </button>
-
-            <!-- Personal Information -->
-            <div id="settingsPersonal" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700 mb-4">
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-user text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Full Name</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" id="settingsNameDisplay">Clark Destiny</p>
-                            </div>
-                        </div>
-                        <button onclick="editSetting('name')" class="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Edit</button>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-envelope text-indigo-600 dark:text-indigo-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Email Address</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" id="settingsEmailDisplay">clarkdestiny052@gmail.com</p>
-                            </div>
-                        </div>
-                        <button onclick="editSetting('email')" class="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Edit</button>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-phone text-teal-600 dark:text-teal-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Phone Number</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" id="settingsPhoneDisplay">+1(347)697-4272</p>
-                            </div>
-                        </div>
-                        <button onclick="editSetting('phone')" class="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Edit</button>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center"><i class="fas fa-location-dot text-purple-600 dark:text-purple-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Mailing Address</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" id="settingsAddressDisplay">123 Financial District, New York, NY 10004</p>
-                            </div>
-                        </div>
-                        <button onclick="editSetting('address')" class="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Edit</button>
-                    </div>
-                </div>
-                <div class="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
-                    <div class="flex items-start gap-3">
-                        <i class="fas fa-shield-alt text-amber-600 dark:text-amber-400 mt-0.5"></i>
-                        <div>
-                            <p class="text-sm font-semibold text-amber-800 dark:text-amber-300">Identity Verification</p>
-                            <p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Your identity has been verified. Last verified: March 15, 2026</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Account Limits -->
-            <div id="settingsLimits" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <div class="p-4 flex justify-between items-center">
-                        <div>
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Daily Transfer Limit</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Between your own accounts</p>
-                        </div>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">$25,000</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <div>
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Daily External Transfer</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">To linked external banks</p>
-                        </div>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">$10,000</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <div>
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Daily Card Spending</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Set in the Card section on your dashboard</p>
-                        </div>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">$2,500</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <div>
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Mobile Check Deposit</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Per check, per day</p>
-                        </div>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">$5,000</span>
-                    </div>
-                </div>
-                <p class="text-xs text-slate-400 dark:text-slate-500 mt-3">Need a higher limit? Contact Customer Service to request a review.</p>
-            </div>
-
-            <!-- Bank Card / Account menu -->
-            <div id="settingsBankCardMenu" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <button onclick="navigateTo('settingsATM','ATM')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-11 h-11 shrink-0 rounded-xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center"><i class="fas fa-credit-card text-purple-600 dark:text-purple-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">ATM</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">View card, freeze, limits &amp; more</p>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsAccountDetails','Account Details')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-11 h-11 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-file-invoice text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Account Details / Statements</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Account &amp; routing numbers, statements</p>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                </div>
-            </div>
-
-            <!-- ATM: card view + menu -->
-            <div id="settingsATM" class="settings-detail-panel hidden">
-                <div class="perspective-1000 mb-5">
-                    <div id="atmCard" class="credit-card w-full rounded-3xl p-5 sm:p-6 text-white shadow-2xl smooth-transition relative">
-                        <div id="atmCardFrozenOverlay" class="hidden absolute inset-0 rounded-3xl bg-slate-950/70 backdrop-blur-sm flex flex-col items-center justify-center gap-2 z-10">
-                            <i class="fas fa-lock text-2xl text-slate-200"></i>
-                            <span class="text-xs font-bold uppercase tracking-widest text-slate-200">Card Frozen</span>
-                        </div>
-                        <div class="flex justify-between items-start mb-6">
-                            <div>
-                                <div class="text-[10px] uppercase tracking-[0.2em] opacity-60 font-semibold">NovaPay</div>
-                                <div class="text-lg font-bold italic serif tracking-wide">Elite Debit</div>
-                            </div>
-                            <i class="fas fa-wifi text-2xl opacity-80 rotate-90"></i>
-                        </div>
-                        <div class="mb-5 flex items-center gap-3">
-                            <div class="w-9 h-7 rounded-md bg-gradient-to-br from-amber-300 to-amber-500 opacity-90"></div>
-                        </div>
-                        <div class="mb-5">
-                            <div class="text-xs opacity-70 mb-2 uppercase tracking-widest font-semibold">Card Number</div>
-                            <div class="text-2xl sm:text-3xl font-mono tracking-widest drop-shadow-lg flex items-center gap-3">
-                                <span id="atmCardNumber">•••• •••• •••• 8823</span>
-                                <button onclick="toggleCardNumberVisibility()" aria-label="Show card number" class="text-sm opacity-70 hover:opacity-100 transition">
-                                    <i class="fas fa-eye" id="atmCardEyeIcon"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="flex justify-between items-end">
-                            <div>
-                                <div class="text-[10px] opacity-70 mb-1 uppercase tracking-widest">Card Holder</div>
-                                <div class="text-sm sm:text-base font-bold tracking-widest uppercase" id="atmCardHolder">Clark Destiny</div>
-                            </div>
-                            <div class="text-right">
-                                <div class="text-[10px] opacity-70 mb-1 uppercase tracking-widest">Expires</div>
-                                <div class="text-sm sm:text-base font-bold">09/28</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <button onclick="navigateTo('settingsATMFreeze','Freeze Card')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-snowflake text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm" id="atmFreezeRowLabel">Freeze Card</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Instantly block new transactions</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsATMPin','View PIN')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-key text-indigo-600 dark:text-indigo-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">View PIN</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Reveal your card PIN securely</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsATMLimit','Spending Limit')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-gauge-high text-teal-600 dark:text-teal-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Daily Spending Limit</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" id="atmLimitRowSubtitle">Currently $2,500</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsATMPurchase','Purchase Controls')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center"><i class="fas fa-globe text-purple-600 dark:text-purple-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Purchase Controls</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Online &amp; international purchases</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsATMOrderCard','Order Physical Card')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center"><i class="fas fa-envelope text-amber-600 dark:text-amber-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Order Physical Card</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Get a card mailed to you</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="navigateTo('settingsATMReportLost','Report Lost or Stolen')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center"><i class="fas fa-triangle-exclamation text-red-600 dark:text-red-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Report Lost or Stolen</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Freeze and request a replacement</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                </div>
-            </div>
-
-            <!-- ATM: Freeze Card -->
-            <div id="settingsATMFreeze" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 text-center">
-                    <div class="w-16 h-16 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center mx-auto mb-4">
-                        <i class="fas fa-snowflake text-blue-600 dark:text-blue-400 text-2xl"></i>
-                    </div>
-                    <p class="font-bold text-slate-900 dark:text-white mb-1">Card Status: <span id="atmFreezeStatusText">Active</span></p>
-                    <p class="text-sm text-slate-500 dark:text-slate-400 mb-5">Freezing instantly blocks new purchases, ATM withdrawals, and transfers on this card. You can unfreeze any time.</p>
-                    <button id="freezeCardBtn" onclick="toggleCardFreeze(); syncAtmFreezeUI()" class="w-full py-3 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 transition">
-                        <span id="freezeCardLabel">Freeze Card</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- ATM: View PIN -->
-            <div id="settingsATMPin" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 text-center">
-                    <div class="w-16 h-16 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center mx-auto mb-4">
-                        <i class="fas fa-key text-indigo-600 dark:text-indigo-400 text-2xl"></i>
-                    </div>
-                    <p class="text-sm text-slate-500 dark:text-slate-400 mb-5">For your security, your PIN will only be shown for a few seconds.</p>
-                    <div class="text-4xl font-mono font-bold tracking-[0.3em] text-slate-900 dark:text-white mb-5" id="atmPinDisplay">••••</div>
-                    <button onclick="revealCardPin()" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition">Reveal PIN</button>
-                </div>
-            </div>
-
-            <!-- ATM: Spending Limit -->
-            <div id="settingsATMLimit" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-5">
-                    <div class="flex justify-between items-center mb-2">
-                        <p class="font-semibold text-slate-900 dark:text-white text-sm">Daily Spending Limit</p>
-                        <span class="text-sm font-bold text-blue-600 dark:text-blue-400" id="spendLimitValue">$2,500</span>
-                    </div>
-                    <input type="range" min="100" max="10000" step="100" value="2500" id="spendLimitSlider" oninput="updateSpendLimit(this.value); syncAtmLimitRow()" class="w-full accent-blue-600">
-                    <div class="flex justify-between text-[10px] text-slate-400 mt-1"><span>$100</span><span>$10,000</span></div>
-                </div>
-            </div>
-
-            <!-- ATM: Purchase Controls -->
-            <div id="settingsATMPurchase" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">Online Purchases</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Allow this card for online transactions</p>
-                        </div>
-                        <div class="toggle-switch active shrink-0" onclick="toggleSwitch(this); showToast('Online purchase setting updated', 'info')"></div>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900 dark:text-white text-sm">International Transactions</p>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Allow purchases outside the US</p>
-                        </div>
-                        <div class="toggle-switch shrink-0" onclick="toggleSwitch(this); showToast('International transaction setting updated', 'info')"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ATM: Order Physical Card -->
-            <div id="settingsATMOrderCard" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 text-center">
-                    <div class="w-16 h-16 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center mx-auto mb-4">
-                        <i class="fas fa-envelope text-amber-600 dark:text-amber-400 text-2xl"></i>
-                    </div>
-                    <p class="text-sm text-slate-500 dark:text-slate-400 mb-5">We'll mail a new physical NovaPay Elite Debit card to your address on file. It usually arrives in 5-7 business days.</p>
-                    <button onclick="showToast('Physical card requested — arrives in 5-7 business days', 'success')" class="w-full py-3 rounded-xl bg-amber-500 text-white font-bold hover:bg-amber-600 transition">Request Card</button>
-                </div>
-            </div>
-
-            <!-- ATM: Report Lost/Stolen -->
-            <div id="settingsATMReportLost" class="settings-detail-panel hidden">
-                <div class="p-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl text-center">
-                    <div class="w-16 h-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
-                        <i class="fas fa-triangle-exclamation text-red-600 dark:text-red-400 text-2xl"></i>
-                    </div>
-                    <p class="font-bold text-red-800 dark:text-red-300 mb-1">Report this card lost or stolen?</p>
-                    <p class="text-sm text-red-600 dark:text-red-400 mb-5">This immediately freezes your card and starts a replacement. This action can't be undone.</p>
-                    <button onclick="reportCardLost(); syncAtmFreezeUI()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 transition">Report Lost or Stolen</button>
-                </div>
-            </div>
-
-            <!-- Account Details / Statements -->
-            <div id="settingsAccountDetails" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700 mb-4">
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-slate-500 dark:text-slate-400 text-sm">Account Type</span>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">Personal Checking</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-slate-500 dark:text-slate-400 text-sm">Account Number</span>
-                        <span class="font-mono font-bold text-slate-900 dark:text-white text-sm">•••• •••• 4521</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-slate-500 dark:text-slate-400 text-sm">Routing Number</span>
-                        <span class="font-mono font-bold text-slate-900 dark:text-white text-sm">021000021</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-slate-500 dark:text-slate-400 text-sm">Date Opened</span>
-                        <span class="font-bold text-slate-900 dark:text-white text-sm">Mar 2023</span>
-                    </div>
-                </div>
-                <p class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">Statements</p>
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-sm text-slate-700 dark:text-slate-300">July 2026</span>
-                        <button onclick="showToast('Downloading July 2026 statement...', 'info')" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Download</button>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-sm text-slate-700 dark:text-slate-300">June 2026</span>
-                        <button onclick="showToast('Downloading June 2026 statement...', 'info')" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Download</button>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-sm text-slate-700 dark:text-slate-300">May 2026</span>
-                        <button onclick="showToast('Downloading May 2026 statement...', 'info')" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Download</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Linked External Banks -->
-            <div id="settingsExternalBanks" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700 mb-4">
-                    <div class="p-4 flex items-center gap-3">
-                        <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-building-columns text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Chase Bank</p><p class="text-xs text-slate-500 dark:text-slate-400">Checking •••• 2210</p></div>
-                    </div>
-                    <div class="p-4 flex items-center gap-3">
-                        <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-building-columns text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Bank of America</p><p class="text-xs text-slate-500 dark:text-slate-400">Savings •••• 6634</p></div>
-                    </div>
-                    <div class="p-4 flex items-center gap-3">
-                        <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-building-columns text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Wells Fargo</p><p class="text-xs text-slate-500 dark:text-slate-400">Checking •••• 8807</p></div>
-                    </div>
-                    <div class="p-4 flex items-center gap-3">
-                        <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-building-columns text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Citibank</p><p class="text-xs text-slate-500 dark:text-slate-400">Checking •••• 3391</p></div>
-                    </div>
-                    <div class="p-4 flex items-center gap-3">
-                        <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-building-columns text-slate-600 dark:text-slate-300"></i></div>
-                        <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Other Bank</p><p class="text-xs text-slate-500 dark:text-slate-400">Added manually</p></div>
-                    </div>
-                </div>
-                <button onclick="showToast('Link a new external bank from the Transfer Funds screen', 'info')" class="w-full py-3 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 text-sm font-semibold hover:border-blue-500 hover:text-blue-600 transition">
-                    <i class="fas fa-plus"></i> Link Another Bank
-                </button>
-            </div>
-
-            <!-- Security Tab -->
-            <div id="settingsSecurity" class="settings-detail-panel hidden">
-                <div class="rounded-3xl border border-blue-200/30 bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 p-5 text-white shadow-2xl mb-4">
-                    <div class="flex items-start justify-between gap-3 mb-4">
-                        <div>
-                            <p class="text-xs uppercase tracking-widest text-blue-200">Security Hub</p>
-                            <h4 class="mt-1 text-lg font-bold">Protect your account</h4>
-                        </div>
-                        <span class="px-2 py-1 rounded-full bg-green-500/20 text-green-200 text-[11px] font-semibold">High Trust</span>
-                    </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div class="rounded-2xl bg-white/10 border border-white/15 p-4">
-                            <div class="flex justify-between items-start mb-2">
-                                <p class="uppercase tracking-[0.12em] text-blue-100 text-[10px] font-semibold">Two-Factor Auth</p>
-                                <div class="toggle-switch active" onclick="toggleTwoFactor(); this.classList.toggle('active')"></div>
-                            </div>
-                            <p class="mt-1 text-sm font-semibold">Status: <span id="twoFactorStatus">Enabled</span></p>
-                            <p class="text-xs text-blue-200/70 mt-1">Authenticator app + SMS backup</p>
-                        </div>
-                        <div class="rounded-2xl bg-white/10 border border-white/15 p-4">
-                            <div class="flex justify-between items-start mb-2">
-                                <p class="uppercase tracking-[0.12em] text-blue-100 text-[10px] font-semibold">Biometric Login</p>
-                                <div class="toggle-switch active" onclick="toggleSwitch(this); showToast('Biometric login updated', 'success')"></div>
-                            </div>
-                            <p class="mt-1 text-sm font-semibold">Face ID / Fingerprint</p>
-                            <p class="text-xs text-blue-200/70 mt-1">Enabled on this device</p>
-                        </div>
-                    </div>
-                </div>
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-key text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Change Password</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Last changed 45 days ago</p>
-                            </div>
-                        </div>
-                        <button onclick="openPasswordChange()" class="shrink-0 px-3 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-200 dark:hover:bg-blue-900/50 transition">Update</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Customer Service -->
-            <div id="settingsCustomerService" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <button onclick="showToast('Connecting you to live chat...', 'info')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-comments text-teal-600 dark:text-teal-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Live Chat</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Avg. wait time: 2 minutes</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="showToast('1-800-NOVAPAY — available 24/7', 'info')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-phone text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Call Support</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">1-800-NOVAPAY</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                    <button onclick="showToast('Opening the Help Center...', 'info')" class="settings-row w-full flex justify-between items-center gap-3 p-4 text-left">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-circle-question text-indigo-600 dark:text-indigo-400"></i></div>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900 dark:text-white text-sm">Help Center</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">FAQs and guides</p></div>
-                        </div>
-                        <i class="fas fa-chevron-right text-slate-300 dark:text-slate-600 text-xs shrink-0"></i>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Notifications Tab -->
-            <div id="settingsNotifications" class="settings-detail-panel hidden">
-                <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-envelope text-blue-600 dark:text-blue-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Email Alerts</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Account updates and newsletters</p>
-                            </div>
-                        </div>
-                        <div class="toggle-switch active shrink-0" onclick="toggleEmailAlerts(); this.classList.toggle('active')"></div>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-bell text-indigo-600 dark:text-indigo-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">Push Notifications</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Real-time transaction alerts</p>
-                            </div>
-                        </div>
-                        <div class="toggle-switch active shrink-0" onclick="togglePushAlerts(); this.classList.toggle('active')"></div>
-                    </div>
-                    <div class="settings-row flex justify-between items-center gap-3 p-4">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-comment-dots text-teal-600 dark:text-teal-400"></i></div>
-                            <div class="min-w-0">
-                                <p class="font-semibold text-slate-900 dark:text-white text-sm">SMS Alerts</p>
-                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Text messages for large transactions</p>
-                            </div>
-                        </div>
-                        <div class="toggle-switch active shrink-0" onclick="toggleSmsAlerts(); this.classList.toggle('active')"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Appearance + Privacy (merged) -->
-            <div id="settingsPreferences" class="settings-detail-panel hidden">
-                <div class="space-y-4">
-                    <div class="p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-                        <p class="font-semibold text-slate-900 dark:text-white text-sm mb-3">Theme</p>
-                        <div class="grid grid-cols-3 gap-3">
-                            <button onclick="setTheme('light')" class="theme-option p-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 hover:border-blue-500 transition text-center" id="themeLight">
-                                <i class="fas fa-sun text-amber-500 text-xl mb-2 block"></i>
-                                <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Light</span>
-                            </button>
-                            <button onclick="setTheme('dark')" class="theme-option p-3 rounded-xl border-2 border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-center" id="themeDark">
-                                <i class="fas fa-moon text-indigo-500 text-xl mb-2 block"></i>
-                                <span class="text-xs font-semibold text-blue-700 dark:text-blue-300">Dark</span>
-                            </button>
-                            <button onclick="setTheme('system')" class="theme-option p-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 hover:border-blue-500 transition text-center" id="themeSystem">
-                                <i class="fas fa-desktop text-slate-500 text-xl mb-2 block"></i>
-                                <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">System</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700">
-                        <div class="settings-row flex justify-between items-center gap-3 p-4">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center"><i class="fas fa-compress text-slate-600 dark:text-slate-300"></i></div>
-                                <div class="min-w-0">
-                                    <p class="font-semibold text-slate-900 dark:text-white text-sm">Compact Mode</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Reduce padding and font sizes</p>
-                                </div>
-                            </div>
-                            <div class="toggle-switch shrink-0" onclick="toggleSwitch(this); showToast('Compact mode updated', 'info')"></div>
-                        </div>
-                        <div class="settings-row flex justify-between items-center gap-3 p-4">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-10 h-10 shrink-0 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center"><i class="fas fa-eye text-blue-600 dark:text-blue-400"></i></div>
-                                <div class="min-w-0">
-                                    <p class="font-semibold text-slate-900 dark:text-white text-sm">Profile Visibility</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Make profile visible to NovaPay contacts</p>
-                                </div>
-                            </div>
-                            <div class="toggle-switch shrink-0" onclick="toggleSwitch(this); showToast('Privacy setting updated', 'info')"></div>
-                        </div>
-                        <div class="settings-row flex justify-between items-center gap-3 p-4">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center"><i class="fas fa-chart-line text-indigo-600 dark:text-indigo-400"></i></div>
-                                <div class="min-w-0">
-                                    <p class="font-semibold text-slate-900 dark:text-white text-sm">Data Sharing for Personalization</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Allow use of data for customized offers</p>
-                                </div>
-                            </div>
-                            <div class="toggle-switch active shrink-0" onclick="toggleSwitch(this); showToast('Data sharing preference updated', 'info')"></div>
-                        </div>
-                        <div class="settings-row flex justify-between items-center gap-3 p-4">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-10 h-10 shrink-0 rounded-xl bg-teal-100 dark:bg-teal-900/30 flex items-center justify-center"><i class="fas fa-download text-teal-600 dark:text-teal-400"></i></div>
-                                <div class="min-w-0">
-                                    <p class="font-semibold text-slate-900 dark:text-white text-sm">Download My Data</p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Get a copy of all your account data</p>
-                                </div>
-                            </div>
-                            <button onclick="downloadMonthlyStatement()" class="shrink-0 px-3 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-200 dark:hover:bg-blue-900/50 transition">Request</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Save Bar -->
-            <div class="mt-8 flex gap-3">
-                <button onclick="saveAllSettings()" class="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 text-white py-3 rounded-xl font-bold hover:shadow-lg transition flex items-center justify-center gap-2">
-                    <i class="fas fa-save"></i> Save Changes
-                </button>
-                <button onclick="goBack()" class="px-6 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition">Cancel</button>
-            </div>
+            <div id="settingsPersonal" class="settings-detail-panel hidden"></div>
+            <div id="settingsLimits" class="settings-detail-panel hidden"></div>
+            <div id="settingsBankCardMenu" class="settings-detail-panel hidden"></div>
+            <div id="settingsATM" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMFreeze" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMPin" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMLimit" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMPurchase" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMTest" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMOrderCard" class="settings-detail-panel hidden"></div>
+            <div id="settingsATMReportLost" class="settings-detail-panel hidden"></div>
+            <div id="settingsAccountDetails" class="settings-detail-panel hidden"></div>
+            <div id="settingsExternalBanks" class="settings-detail-panel hidden"></div>
+            <div id="settingsSecurity" class="settings-detail-panel hidden"></div>
+            <div id="settingsCustomerService" class="settings-detail-panel hidden"></div>
+            <div id="settingsNotifications" class="settings-detail-panel hidden"></div>
+            <div id="settingsPreferences" class="settings-detail-panel hidden"></div>
         </div>
     </div>
 
-    <!-- Toast Container -->
-    <div id="toastContainer" class="fixed top-4 right-4 z-50 space-y-3"></div>
+    <!-- Change password -->
+    <div id="passwordModal" class="np-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+        <div class="np-card max-w-sm modal-enter">
+            <button type="button" class="np-close" onclick="closeModal('passwordModal')" aria-label="Close"><i class="fas fa-times"></i></button>
+            <h2 id="pwTitle" class="text-xl font-bold text-slate-900 dark:text-white mb-4">Change password</h2>
+            <form id="passwordForm" class="space-y-3" novalidate>
+                <div><label class="np-label" for="pwCurrent">Current password</label><input id="pwCurrent" type="password" class="np-input" autocomplete="current-password" data-autofocus></div>
+                <div><label class="np-label" for="pwNew">New password</label><input id="pwNew" type="password" class="np-input" autocomplete="new-password"><p class="np-hint">At least 8 characters, with a letter and a number.</p></div>
+                <div><label class="np-label" for="pwConfirm">Confirm new password</label><input id="pwConfirm" type="password" class="np-input" autocomplete="new-password"></div>
+                <p id="pwError" class="np-error hidden" role="alert"></p>
+                <button type="submit" class="np-btn np-btn-primary w-full">Update password</button>
+            </form>
+        </div>
+    </div>
 
-    <script>
-        // ===== NAVIGATION STACK (supports nested drill-downs, not just list <-> one detail) =====
-        var navStack = []; // array of {id, title}; empty = at root list
-
-        function navigateTo(screenId, title) {
-            if (navStack.length === 0) {
-                document.getElementById('settingsListView').classList.add('hidden');
-                document.getElementById('settingsDetailView').classList.remove('hidden');
-            } else {
-                var prev = navStack[navStack.length - 1];
-                var prevEl = document.getElementById(prev.id);
-                if (prevEl) prevEl.classList.add('hidden');
-            }
-            navStack.push({ id: screenId, title: title });
-            var target = document.getElementById(screenId);
-            if (target) target.classList.remove('hidden');
-            var titleEl = document.getElementById('detailTitle');
-            if (titleEl) titleEl.textContent = title || 'Back';
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        function goBack() {
-            if (navStack.length === 0) return;
-            var current = navStack.pop();
-            var currentEl = document.getElementById(current.id);
-            if (currentEl) currentEl.classList.add('hidden');
-            if (navStack.length === 0) {
-                document.getElementById('settingsDetailView').classList.add('hidden');
-                document.getElementById('settingsListView').classList.remove('hidden');
-            } else {
-                var prev = navStack[navStack.length - 1];
-                var prevEl = document.getElementById(prev.id);
-                if (prevEl) prevEl.classList.remove('hidden');
-                var titleEl = document.getElementById('detailTitle');
-                if (titleEl) titleEl.textContent = prev.title || 'Back';
-            }
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        function toggleSwitch(el) {
-            el.classList.toggle('active');
-        }
-
-        function editSetting(field) {
-            var displayEl = document.getElementById('settings' + field.charAt(0).toUpperCase() + field.slice(1) + 'Display');
-            if (!displayEl) return;
-            var currentValue = displayEl.textContent;
-            var input = document.createElement('input');
-            input.type = 'text';
-            input.value = currentValue;
-            input.className = 'edit-input';
-            input.onblur = function() {
-                var newValue = this.value || currentValue;
-                displayEl.textContent = newValue;
-                saveProfileField(field, newValue);
-                if (field === 'name') {
-                    var nameHeader = document.getElementById('settingsDisplayName');
-                    if (nameHeader) nameHeader.textContent = newValue;
-                }
-                showToast(field.charAt(0).toUpperCase() + field.slice(1) + ' updated successfully', 'success');
-            };
-            input.onkeydown = function(e) {
-                if (e.key === 'Enter') this.blur();
-            };
-            displayEl.innerHTML = '';
-            displayEl.appendChild(input);
-            input.focus();
-        }
-
-        function handleAvatarUpload(event) {
-            var file = event.target.files[0];
-            if (!file) return;
-            if (file.size > 5 * 1024 * 1024) {
-                showToast('Image too large. Max 5MB.', 'error');
-                return;
-            }
-            var reader = new FileReader();
-            reader.onload = function(e) {
-                var imageData = e.target.result;
-                localStorage.setItem('novaPayAvatar', imageData);
-                var img = document.getElementById('settingsAvatarImg');
-                var initial = document.getElementById('settingsAvatarInitial');
-                if (img) {
-                    img.src = imageData;
-                    img.classList.remove('hidden');
-                }
-                if (initial) initial.classList.add('hidden');
-                showToast('Profile picture updated!', 'success');
-            };
-            reader.readAsDataURL(file);
-        }
-
-        function setTheme(mode) {
-            var html = document.documentElement;
-            if (mode === 'dark') {
-                html.classList.add('dark');
-                localStorage.setItem('theme', 'dark');
-            } else if (mode === 'light') {
-                html.classList.remove('dark');
-                localStorage.setItem('theme', 'light');
-            } else {
-                localStorage.removeItem('theme');
-                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                    html.classList.add('dark');
-                } else {
-                    html.classList.remove('dark');
-                }
-            }
-            showToast('Theme set to ' + mode, 'success');
-        }
-
-        function saveAllSettings() {
-            showToast('All settings saved successfully', 'success');
-            setTimeout(function() {
-                window.location.href = 'index.html';
-            }, 1000);
-        }
-
-        function openPasswordChange() {
-            var newPass = prompt('Enter new password (min 6 chars):');
-            if (newPass && newPass.length >= 6) {
-                var confirmPass = prompt('Confirm new password:');
-                if (newPass === confirmPass) {
-                    showToast('Password updated successfully', 'success');
-                } else {
-                    showToast('Passwords do not match', 'error');
-                }
-            } else if (newPass) {
-                showToast('Password must be at least 6 characters', 'error');
-            }
-        }
-
-        function toggleTwoFactor() {
-            var status = document.getElementById('twoFactorStatus');
-            if (status) {
-                status.textContent = status.textContent === 'Enabled' ? 'Disabled' : 'Enabled';
-            }
-            showToast('Two-factor authentication updated', 'success');
-        }
-
-        function toggleEmailAlerts() {
-            showToast('Email alerts updated', 'info');
-        }
-
-        function togglePushAlerts() {
-            showToast('Push notifications updated', 'info');
-        }
-
-        function toggleSmsAlerts() {
-            showToast('SMS alerts updated', 'info');
-        }
-
-        function downloadMonthlyStatement() {
-            showToast('Data download requested. Check your email.', 'success');
-        }
-
-        // ===== ATM SUB-SCREEN SYNC HELPERS =====
-        function syncAtmFreezeUI() {
-            var frozen = localStorage.getItem('novaPayCardFrozen') === 'true';
-            var statusText = document.getElementById('atmFreezeStatusText');
-            var rowLabel = document.getElementById('atmFreezeRowLabel');
-            if (statusText) statusText.textContent = frozen ? 'Frozen' : 'Active';
-            if (rowLabel) rowLabel.textContent = frozen ? 'Unfreeze Card' : 'Freeze Card';
-        }
-
-        function syncAtmLimitRow() {
-            var value = document.getElementById('spendLimitSlider');
-            var subtitle = document.getElementById('atmLimitRowSubtitle');
-            if (value && subtitle) subtitle.textContent = 'Currently $' + Number(value.value).toLocaleString();
-        }
-
-        function revealCardPin() {
-            var display = document.getElementById('atmPinDisplay');
-            if (!display) return;
-            display.textContent = '4821';
-            setTimeout(function() {
-                display.textContent = '••••';
-            }, 5000);
-        }
-
-        // Load saved avatar + profile
-        window.onload = function() {
-            var savedAvatar = localStorage.getItem('novaPayAvatar');
-            if (savedAvatar) {
-                var img = document.getElementById('settingsAvatarImg');
-                var initial = document.getElementById('settingsAvatarInitial');
-                if (img) {
-                    img.src = savedAvatar;
-                    img.classList.remove('hidden');
-                }
-                if (initial) initial.classList.add('hidden');
-            }
-            var savedTheme = localStorage.getItem('theme');
-            if (savedTheme === 'light') {
-                document.documentElement.classList.remove('dark');
-            }
-
-            var profile = getProfile();
-            var nameHeader = document.getElementById('settingsDisplayName');
-            var nameDisplay = document.getElementById('settingsNameDisplay');
-            var emailDisplay = document.getElementById('settingsEmailDisplay');
-            var phoneDisplay = document.getElementById('settingsPhoneDisplay');
-            var addressDisplay = document.getElementById('settingsAddressDisplay');
-            if (nameHeader) nameHeader.textContent = profile.name;
-            if (nameDisplay) nameDisplay.textContent = profile.name;
-            if (emailDisplay) emailDisplay.textContent = profile.email;
-            if (phoneDisplay) phoneDisplay.textContent = profile.phone;
-            if (addressDisplay) addressDisplay.textContent = profile.address;
-
-            initCardWidget();
-            syncAtmFreezeUI();
-            syncAtmLimitRow();
-
-            // Deep link from the dashboard's "Cards" quick action (settings.html?open=atm)
-            var params = new URLSearchParams(window.location.search);
-            if (params.get('open') === 'atm') {
-                navigateTo('settingsBankCardMenu', 'Bank Card / Account');
-                navigateTo('settingsATM', 'ATM');
-            }
-        };
-    </script>
 </body>
 </html>
